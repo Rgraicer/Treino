@@ -120,9 +120,18 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 const PALETTE = ["#ff6a2b", "#3b9eff", "#2ecc71", "#b36bff", "#ffd23f", "#ff4d8d", "#19c3c3"];
+const MOB = [
+  ["Mobilidade: gato-camelo", "8", "Devagar, acompanhando a respiração."],
+  ["Mobilidade: bird dog", "6/lado (5 s)", "Quadril nivelado, lombar neutra."],
+  ["Mobilidade: flexor de quadril ajoelhado", "30 s/lado", "Glúteo contraído, sem arquear a lombar."],
+  ["Mobilidade: 90/90 de quadril", "8/lado", "Suave, sem dor no quadril E."],
+  ["Mobilidade: livro aberto", "8/lado", "O giro vem do meio das costas."],
+  ["Mobilidade: dorsiflexão na parede", "10/lado", "Calcanhar no chão."],
+  ["Mobilidade: pé curto (tripé)", "5× 5 s", "Foco no pé D. Sem dor; se formigar a perna, pare."]];
+const mobItems = r => MOB.map(([name, reps, note]) => ({ name, sets: r, reps, rest: 0, note }));
 const PROGRAM = [
   { name: "A – Empurrar (peito, ombro, tríceps)", color: PALETTE[0], cardio: "Bike ou elíptico 20 min, ritmo moderado", exercises: [
-    { name: "Mobilidade diária (circuito)", sets: 1, reps: "6 min", rest: 0, note: "Gato-camelo 8× · Bird dog 6/lado (5 s) · Flexor de quadril ajoelhado 30 s/lado (glúteo contraído, sem arquear a lombar) · 90/90 de quadril suave 8/lado · Livro aberto (rotação torácica) 8/lado · Dorsiflexão na parede 10/lado + pé-tripé 5×5 s. Sem dor; se formigar a perna, pare." },
+    ...mobItems(1),
     { name: "Supino inclinado com halteres", sets: 4, reps: "8-10", rest: 90, note: "Pegada neutra se o cotovelo D incomodar" },
     { name: "Supino reto na máquina", sets: 3, reps: "10-12", rest: 90, note: "" },
     { name: "Desenvolvimento com halteres sentado", sets: 3, reps: "10", rest: 90, note: "Costas apoiadas, sem arquear a lombar" },
@@ -130,7 +139,7 @@ const PROGRAM = [
     { name: "Tríceps corda", sets: 3, reps: "12-15", rest: 60, note: "" },
     { name: "Rotação externa no cabo", sets: 2, reps: "15", rest: 45, note: "Manguito rotador, ajuda no tênis" } ] },
   { name: "B – Pernas 1 (quadríceps e estabilidade)", color: PALETTE[1], cardio: "Bike ou elíptico 20 min, leve (pernas já cansadas)", exercises: [
-    { name: "Mobilidade diária (circuito)", sets: 1, reps: "6 min", rest: 0, note: "Gato-camelo 8× · Bird dog 6/lado (5 s) · Flexor de quadril ajoelhado 30 s/lado (glúteo contraído, sem arquear a lombar) · 90/90 de quadril suave 8/lado · Livro aberto (rotação torácica) 8/lado · Dorsiflexão na parede 10/lado + pé-tripé 5×5 s. Sem dor; se formigar a perna, pare." },
+    ...mobItems(1),
     { name: "Leg press, amplitude curta", sets: 4, reps: "10-12", rest: 90, note: "Só até ~60° de joelho; joelho alinhado com o pé" },
     { name: "Cadeira flexora", sets: 3, reps: "12", rest: 60, note: "" },
     { name: "Elevação pélvica (hip thrust)", sets: 3, reps: "10-12", rest: 90, note: "Costelas baixas, sem arquear a lombar" },
@@ -138,14 +147,14 @@ const PROGRAM = [
     { name: "Abdução na máquina", sets: 3, reps: "15", rest: 60, note: "" },
     { name: "Dead bug", sets: 3, reps: "10/lado", rest: 45, note: "Lombar colada no chão" } ] },
   { name: "C – Puxar (costas e bíceps)", color: PALETTE[2], cardio: "Bike 20 min. Corrida/caminhada intervalada só se liberada pelo ortopedista ou fisio", exercises: [
-    { name: "Mobilidade diária (circuito)", sets: 1, reps: "6 min", rest: 0, note: "Gato-camelo 8× · Bird dog 6/lado (5 s) · Flexor de quadril ajoelhado 30 s/lado (glúteo contraído, sem arquear a lombar) · 90/90 de quadril suave 8/lado · Livro aberto (rotação torácica) 8/lado · Dorsiflexão na parede 10/lado + pé-tripé 5×5 s. Sem dor; se formigar a perna, pare." },
+    ...mobItems(1),
     { name: "Puxada frontal", sets: 4, reps: "8-10", rest: 90, note: "" },
     { name: "Remada apoiada no peito (máquina)", sets: 4, reps: "10", rest: 90, note: "Peito apoiado protege a lombar" },
     { name: "Face pull no cabo", sets: 3, reps: "15", rest: 60, note: "Saúde do ombro para o tênis" },
     { name: "Rosca martelo com halteres", sets: 3, reps: "12", rest: 60, note: "Pegada neutra poupa os flexores do cotovelo D" },
     { name: "Bird dog", sets: 3, reps: "8/lado", rest: 45, note: "Segure 5 s em cada repetição" } ] },
   { name: "D – Pernas 2 (posterior, glúteo, quadril)", color: PALETTE[3], cardio: "Bike ou elíptico 20 min, moderado", exercises: [
-    { name: "Mobilidade diária (circuito)", sets: 1, reps: "6 min", rest: 0, note: "Gato-camelo 8× · Bird dog 6/lado (5 s) · Flexor de quadril ajoelhado 30 s/lado (glúteo contraído, sem arquear a lombar) · 90/90 de quadril suave 8/lado · Livro aberto (rotação torácica) 8/lado · Dorsiflexão na parede 10/lado + pé-tripé 5×5 s. Sem dor; se formigar a perna, pare." },
+    ...mobItems(1),
     { name: "Stiff com halteres", sets: 3, reps: "10", rest: 90, note: "Carga leve, coluna neutra; pare se formigar a perna" },
     { name: "Elevação pélvica unilateral", sets: 3, reps: "10/lado", rest: 75, note: "Comece pela perna D" },
     { name: "Cadeira flexora unilateral", sets: 3, reps: "12/lado", rest: 60, note: "" },
@@ -153,7 +162,7 @@ const PROGRAM = [
     { name: "Pallof press", sets: 3, reps: "12/lado", rest: 45, note: "Anti-rotação do tronco" },
     { name: "Prancha lateral", sets: 2, reps: "30 s/lado", rest: 45, note: "" } ] },
   { name: "E – Tênis (ombro, rotação, core)", color: PALETTE[4], cardio: "Bike 20 min, ou o próprio tênis conta se jogar", exercises: [
-    { name: "Mobilidade diária (circuito)", sets: 1, reps: "6 min", rest: 0, note: "Gato-camelo 8× · Bird dog 6/lado (5 s) · Flexor de quadril ajoelhado 30 s/lado (glúteo contraído, sem arquear a lombar) · 90/90 de quadril suave 8/lado · Livro aberto (rotação torácica) 8/lado · Dorsiflexão na parede 10/lado + pé-tripé 5×5 s. Sem dor; se formigar a perna, pare." },
+    ...mobItems(1),
     { name: "Rotação externa no cabo", sets: 3, reps: "15", rest: 45, note: "" },
     { name: "Crucifixo inverso", sets: 3, reps: "12-15", rest: 60, note: "Posterior de ombro" },
     { name: "Flexão com protração (push-up plus)", sets: 3, reps: "10-12", rest: 60, note: "Serrátil, estabiliza a escápula" },
@@ -162,7 +171,7 @@ const PROGRAM = [
     { name: "Carregada unilateral (suitcase carry)", sets: 3, reps: "30 s/lado", rest: 60, note: "Tronco reto, anti-inclinação" },
     { name: "Equilíbrio unilateral pé-tripé", sets: 2, reps: "30 s/lado", rest: 30, note: "Controle do arco do pé D" } ] },
   { name: "F – Reposição leve + cardio longo", color: PALETTE[6], cardio: "30-40 min em ritmo leve (bike, elíptico ou caminhada). Corrida intervalada só se liberada", exercises: [
-    { name: "Mobilidade estendida (2 rodadas)", sets: 1, reps: "12 min", rest: 0, note: "Gato-camelo 8× · Bird dog 6/lado (5 s) · Flexor de quadril ajoelhado 30 s/lado (glúteo contraído, sem arquear a lombar) · 90/90 de quadril suave 8/lado · Livro aberto (rotação torácica) 8/lado · Dorsiflexão na parede 10/lado + pé-tripé 5×5 s. Sem dor; se formigar a perna, pare." },
+    ...mobItems(2),
     { name: "Puxada frontal", sets: 2, reps: "12", rest: 60, note: "" },
     { name: "Supino na máquina", sets: 2, reps: "12", rest: 60, note: "" },
     { name: "Leg press, amplitude curta", sets: 2, reps: "12", rest: 60, note: "" },
@@ -607,7 +616,7 @@ GD.equil = { t: "Equilíbrio unilateral (pé-tripé)", c: ["Apoie num pé com o 
 
 GD.mob = { t: "Mobilidade diária (circuito)", sub: ["gato", "bird", "flexor", "n9090", "livro", "dors", "tripe"] };
 
-const GM = [[/mobilidade/i, "mob"], [/supino inclinado/i, "sup_inc"], [/supino/i, "sup_maq"], [/desenvolvimento/i, "des"], [/eleva..o lateral/i, "elev"],
+const GM = [[/mobilidade: gato/i, "gato"], [/mobilidade: bird/i, "bird"], [/mobilidade: flexor/i, "flexor"], [/mobilidade: 90/i, "n9090"], [/mobilidade: livro/i, "livro"], [/mobilidade: dorsi/i, "dors"], [/mobilidade: p. curto/i, "tripe"], [/supino inclinado/i, "sup_inc"], [/supino/i, "sup_maq"], [/desenvolvimento/i, "des"], [/eleva..o lateral/i, "elev"],
   [/tr.ceps/i, "tri"], [/rota..o externa/i, "rotext"], [/leg press/i, "legpress"], [/flexora/i, "flexora"], [/p.lvica unilateral/i, "pelv_uni"],
   [/hip thrust|p.lvica/i, "hip"], [/panturrilha/i, "panturr"], [/abdu..o na m.quina/i, "abd_maq"], [/dead bug/i, "dead"], [/puxada/i, "puxada"],
   [/remada/i, "remada"], [/face pull/i, "face"], [/rosca/i, "rosca"], [/bird dog/i, "bird"], [/stiff/i, "stiff"], [/abdu..o no cabo/i, "abd_cabo"],
