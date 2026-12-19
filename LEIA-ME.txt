@@ -1,0 +1,33 @@
+APP DE TREINO (PWA)
+
+PUBLICAR NO GITHUB PAGES (gratis)
+1. Crie um repositorio novo no GitHub (ex.: treino).
+2. Envie TODOS os arquivos desta pasta para a raiz do repositorio
+   (index.html, manifest.webmanifest, sw.js, icon-192.png, icon-512.png).
+3. Settings > Pages > Source: "Deploy from a branch" > branch main, pasta / (root) > Save.
+4. Em 1 a 2 minutos o endereco fica: https://SEU-USUARIO.github.io/treino/
+
+INSTALAR NO CELULAR
+- iPhone (Safari): abrir o endereco > Compartilhar > "Adicionar a Tela de Inicio".
+- Android (Chrome): abrir o endereco > menu (3 pontos) > "Instalar app".
+
+COMO FUNCIONA
+- Hoje: mostra o proximo treino da sequencia. Ao finalizar, o proximo da fila vira o de hoje.
+- Durante o treino: preencha carga e repeticoes e marque cada serie. O descanso comeca sozinho.
+  A carga da ultima vez ja vem preenchida.
+- Planos: edite exercicios, series, repeticoes, descanso e a ordem da sequencia.
+- Cardio: em cada treino, marque Fiz ou Nao fiz, escolha o tipo, os minutos e o motivo. Meta diaria editavel em Planos.
+- Descanso: em cada exercicio ha o botao "Descanso" (e o tempo editavel). Ao terminar, o app apita e mostra "Hora da proxima serie". A tela fica ligada durante o treino.
+- Programa: o app ja vem com o programa A-F. Para recarregar: aba Claude > Carregar programa recomendado.
+- Guia visual: o botao "ver" ao lado de cada exercicio abre um desenho esquematico (inicio e fim) com dicas e cuidados, tudo dentro do app, sem internet. A Mobilidade mostra os 7 movimentos.
+- Historico: treinos feitos, volume e grafico de evolucao de carga por exercicio.
+- Claude: "Copiar para o Claude" leva seus planos e ultimos 20 treinos para uma conversa
+  (para analise e recomendacoes). Para trazer um plano novo, peca ao Claude no formato JSON do app
+  e cole no campo, escolhendo Substituir ou Adicionar.
+
+IMPORTANTE
+- Os dados ficam salvos no celular (navegador). Use "Copiar backup" de vez em quando.
+- Para atualizar o app depois, substitua o index.html no repositorio.
+
+
+Guia dos exercicios: botao 'ver' abre desenho esquematico; os de mobilidade sao animados em loop (toque no desenho para pausar).
