@@ -232,12 +232,12 @@ function finishSession() {
   const cardio = { type: c.type, done: c.done === true, min: c.done === true ? (+c.min || 0) : 0, why: c.why || "" };
   if (!ex.length && !cardio.done && !(s.cardioOnly && c.done === false)) {
     if (!confirm("Nenhuma série nem cardio marcados. Descartar este treino?")) return;
-    S.session = null; stopTimer(); save(); toast("Treino descartado"); render(); return;
+    S.session = null; ntfyCancel(); stopTimer(); save(); toast("Treino descartado"); render(); return;
   }
   S.history.push({ id: uid(), date: new Date().toISOString(), planId: s.planId, planName: s.planName, color: s.color, cardioOnly: !!s.cardioOnly,
     minutes: Math.round((Date.now() - s.start) / 60000), cardio,
     exercises: ex.map(e => ({ ...e, sets: e.sets.map(x => ({ ...x, done: true })) })) });
-  S.session = null; stopTimer(); save(); toast("Treino salvo ✔"); render();
+  S.session = null; ntfyCancel(); stopTimer(); save(); toast("Treino salvo ✔"); render();
 }
 const dk = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
 function cardioHint(c) {
@@ -295,8 +295,20 @@ function beep() {
 }
 function startTimer(sec, label) {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {}
-  stopTimer(); tLabel = label ? "Descanso · " + label : "Descanso"; tEnd = Date.now() + sec * 1000; tick(); tInt = setInterval(tick, 250);
+  stopTimer(); tLabel = label ? "Descanso · " + label : "Descanso"; tEnd = Date.now() + sec * 1000; tick(); tInt = setInterval(tick, 250); ntfySchedule(sec, label);
 }
+
+/* ---------- Aviso com tela bloqueada (ntfy) ---------- */
+function ntfyTopic() { if (!S.ntfyTopic) { const a = new Uint8Array(6); crypto.getRandomValues(a); S.ntfyTopic = "treino-" + [...a].map(x => x.toString(16).padStart(2, "0")).join(""); save(); } return S.ntfyTopic; }
+function ntfyCall(path, params) {
+  try { fetch("https://ntfy.sh/" + ntfyTopic() + "/" + path + (params ? "?" + new URLSearchParams(params) : ""), { mode: "no-cors", keepalive: true }).catch(() => {}); } catch {}
+}
+function ntfySchedule(sec, label, test) {
+  if (!S.ntfyOn && !test) return;
+  if (sec < 10) return;
+  ntfyCall("publish", { message: test ? "Teste: o aviso funciona 💪" : "Hora da próxima série" + (label ? " · " + label : ""), title: "Treino", delay: Math.round(sec) + "s", priority: "4", sequence_id: test ? "teste" : "descanso", tags: "muscle" });
+}
+function ntfyCancel() { if (S.ntfyOn) ntfyCall("descanso/delete"); }
 let wl = null;
 async function keepAwake(on) {
   try { if (on && "wakeLock" in navigator && !wl) { wl = await navigator.wakeLock.request("screen"); wl.addEventListener("release", () => { wl = null; }); }
@@ -348,6 +360,12 @@ function viewPlanos() {
     <div class="fix"><button class="sm" data-a="up" data-i="${i}">↑</button> <button class="sm" data-a="down" data-i="${i}">↓</button> <button class="sm" data-a="edit" data-id="${p.id}">Editar</button></div></div></div>`).join("") || `<div class="empty">Sem planos.</div>`}
   <button class="pri" data-a="newplan" style="width:100%;margin-top:8px">+ Novo plano</button>
   <div class="card"><button data-a="toggleauto" style="width:100%">Descanso automático ao marcar série: ${S.autoRest !== false ? "LIGADO" : "desligado"}</button></div>
+  <div class="card"><b>🔔 Aviso com a tela bloqueada</b>
+    <div class="hint" style="margin:6px 0">O navegador não toca nem avisa com a tela bloqueada. Este recurso manda uma notificação do app gratuito <b>ntfy</b> quando o descanso acabar.</div>
+    <button data-a="ntfyon" style="width:100%">Aviso por notificação: ${S.ntfyOn ? "LIGADO" : "desligado"}</button>
+    ${S.ntfyOn ? `<div class="hint" style="margin-top:8px">1) Instale o app <b>ntfy</b> (App Store). 2) Toque em + e assine o tópico:<br><b style="user-select:all">${esc(ntfyTopic())}</b><br>3) Permita notificações. Depois toque em testar e bloqueie a tela por 10 s.</div>
+    <button data-a="ntfytest" style="width:100%;margin-top:8px">Testar (chega em 10 s)</button>` : ""}
+  </div>
   <div class="card"><label>Meta diária de cardio (minutos)</label><input inputmode="numeric" data-g="1" value="${S.cardioGoal}"></div>`;
 }
 function viewEdit() {
@@ -671,6 +689,8 @@ document.addEventListener("click", async e => {
   else if (a === "finish") finishSession();
   else if (a === "cardio-yes") { const c = S.session.cardio; c.done = true; if (!+c.min) c.min = S.cardioGoal; save(); render(); }
   else if (a === "rest") { const x = S.session.exercises[+d.e]; startTimer(+x.rest || 60, x.name); }
+  else if (a === "ntfyon") { S.ntfyOn = !S.ntfyOn; ntfyTopic(); save(); render(); }
+  else if (a === "ntfytest") { ntfySchedule(10, "", true); toast("Teste enviado: bloqueie a tela"); }
   else if (a === "toggleauto") { S.autoRest = S.autoRest === false; save(); render(); }
   else if (a === "loadprog") { if (!confirm("Substituir seus planos pelo programa recomendado? O histórico é mantido.")) return; S.plans = PROGRAM.map(clonePlan); save(); tab = "planos"; toast("Programa carregado"); render(); }
   else if (a === "guide") openGuide(d.n);
@@ -678,9 +698,9 @@ document.addEventListener("click", async e => {
   else if (a === "cardio-no") { S.session.cardio.done = false; save(); render(); }
   else if (a === "cardioonly") startCardioOnly();
   else if (a === "color") { cur().color = d.col; save(); render(); }
-  else if (a === "cancel") { if (confirm("Descartar este treino em andamento?")) { S.session = null; stopTimer(); save(); render(); } }
-  else if (a === "tx") stopTimer();
-  else if (a === "t+") { tEnd += 15000; tick(); }
+  else if (a === "cancel") { if (confirm("Descartar este treino em andamento?")) { S.session = null; ntfyCancel(); stopTimer(); save(); render(); } }
+  else if (a === "tx") { ntfyCancel(); stopTimer(); }
+  else if (a === "t+") { tEnd += 15000; tick(); ntfySchedule((tEnd - Date.now()) / 1000, tLabel.replace("Descanso · ", "")); }
   else if (a === "up") { mv(S.plans, +d.i, -1); save(); render(); }
   else if (a === "down") { mv(S.plans, +d.i, 1); save(); render(); }
   else if (a === "edit") { editing = d.id; render(); scrollTo(0, 0); }
