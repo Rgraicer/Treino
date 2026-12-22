@@ -243,7 +243,7 @@ function finishSession() {
     if (!confirm("Nenhuma série nem cardio marcados. Descartar este treino?")) return;
     S.session = null; ntfyCancel(); ntfyFimCancel(); stopTimer(); save(); toast("Treino descartado"); render(); return;
   }
-  S.history.push({ id: uid(), date: new Date().toISOString(), planId: s.planId, planName: s.planName, color: s.color, cardioOnly: !!s.cardioOnly,
+  S.history.push({ id: uid(), whoop: S.whoop && S.whoop.d && S.whoop.d.rec != null && Date.now() - S.whoop.d.ts < 18 * 3600e3 ? { rec: S.whoop.d.rec, hrv: S.whoop.d.hrv, sleep: S.whoop.d.sleep } : undefined, date: new Date().toISOString(), planId: s.planId, planName: s.planName, color: s.color, cardioOnly: !!s.cardioOnly,
     minutes: Math.round((Date.now() - s.start) / 60000), cardio,
     exercises: ex.map(e => ({ ...e, sets: e.sets.map(x => ({ ...x, done: true })) })) });
   S.session = null; ntfyCancel(); ntfyFimCancel(); stopTimer(); save(); toast("Treino salvo ✔"); render();
@@ -307,6 +307,71 @@ function startTimer(sec, label) {
   stopTimer(); tLabel = label ? "Descanso · " + label : "Descanso"; tEnd = Date.now() + sec * 1000; tick(); tInt = setInterval(tick, 250); ntfySchedule(sec, label);
 }
 
+
+/* ---------- Whoop (via mini-servidor) ---------- */
+let wRefreshing = null;
+const wDot = r => r >= 67 ? "🟢" : r >= 34 ? "🟡" : "🔴";
+function whoopHash() {
+  const h = location.hash;
+  if (h.startsWith("#whoop=")) {
+    try { let b = h.slice(7).replace(/-/g, "+").replace(/_/g, "/"); while (b.length % 4) b += "=";
+      const t = JSON.parse(decodeURIComponent(escape(atob(b)))); S.whoop = { ...(S.whoop || {}), a: t.a, r: t.r, e: t.e, expired: false }; save(); toast("Whoop conectado ✔"); } catch {}
+    history.replaceState(null, "", location.pathname + location.search); whoopSync();
+  } else if (h.startsWith("#whoop_error=")) { toast("Whoop: " + decodeURIComponent(h.slice(13)).slice(0, 80)); history.replaceState(null, "", location.pathname + location.search); }
+}
+async function whoopToken(force) {
+  const w = S.whoop; if (!w || !w.r || !w.url) return null;
+  if (!force && w.a && w.e - Date.now() > 60000) return w.a;
+  if (!wRefreshing) wRefreshing = (async () => {
+    try { const r = await fetch(w.url + "/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: S.whoop.r }) });
+      const t = await r.json(); if (!r.ok || !t.a) throw 0; S.whoop = { ...S.whoop, a: t.a, r: t.r || S.whoop.r, e: t.e }; save(); return t.a; }
+    catch { S.whoop = { ...S.whoop, a: "", e: 0, expired: true }; save(); return null; }
+    finally { wRefreshing = null; } })();
+  return wRefreshing;
+}
+async function whoopGet(path, retry = true) {
+  const t = await whoopToken(); if (!t) throw new Error("sem acesso");
+  const r = await fetch(S.whoop.url + "/api/" + path, { headers: { Authorization: "Bearer " + t } });
+  if (r.status === 401 && retry) { await whoopToken(true); return whoopGet(path, false); }
+  if (!r.ok) throw new Error("Whoop " + r.status);
+  return r.json();
+}
+async function whoopSync(manual) {
+  if (!S.whoop || !S.whoop.r || !S.whoop.url) return;
+  try {
+    const [rec, sl, cy] = await Promise.all([whoopGet("v2/recovery?limit=1"), whoopGet("v2/activity/sleep?limit=1"), whoopGet("v2/cycle?limit=1")]);
+    const r = rec.records && rec.records[0], z = sl.records && sl.records[0], c = cy.records && cy.records[0];
+    const ss = z && z.score && z.score.stage_summary, ms = ss ? (ss.total_light_sleep_time_milli || 0) + (ss.total_slow_wave_sleep_time_milli || 0) + (ss.total_rem_sleep_time_milli || 0) : 0;
+    const d = { ts: Date.now(), rec: r && r.score ? Math.round(r.score.recovery_score) : null, hrv: r && r.score ? Math.round(r.score.hrv_rmssd_milli) : null, rhr: r && r.score ? Math.round(r.score.resting_heart_rate) : null,
+      sleep: z && z.score ? Math.round(z.score.sleep_performance_percentage) : null, sleepH: ms ? Math.round(ms / 360000) / 10 : null, strain: c && c.score ? Math.round(c.score.strain * 10) / 10 : null };
+    S.whoop = { ...S.whoop, d, expired: false }; S.whoopHist = S.whoopHist || {}; if (d.rec != null) S.whoopHist[dk(new Date())] = { rec: d.rec, hrv: d.hrv, rhr: d.rhr, sleep: d.sleep }; save(); render();
+    if (manual) toast("Whoop atualizado ✔");
+  } catch (e) { if (manual) toast("Whoop: não consegui atualizar"); }
+}
+function whoopAdvice(rec) {
+  if (rec == null) return "Recovery ainda não calculado hoje.";
+  if (rec >= 67) return "Recovery alto: bom dia para treinar forte e tentar subir carga.";
+  if (rec >= 34) return "Recovery moderado: treine como planejado, sem forçar além da conta.";
+  return "Recovery baixo: considere reduzir as cargas em 10–20% ou trocar pelo treino F (leve).";
+}
+function whoopCard() {
+  const w = S.whoop; if (!w || !w.r) return "";
+  if (w.expired) return `<div class="card"><b>⌚ Whoop</b><div class="hint">Acesso expirou. Reconecte na aba Planos.</div></div>`;
+  const d = w.d; if (!d) return `<div class="card"><b>⌚ Whoop</b><div class="hint">Buscando dados…</div></div>`;
+  return `<div class="card"><div class="row"><b>⌚ Whoop ${d.rec != null ? wDot(d.rec) + " " + d.rec + "%" : ""}</b><button class="sm fix" data-a="whoopsync">↻</button></div>
+    <div class="hint">${d.hrv != null ? "HRV " + d.hrv + " ms · " : ""}${d.rhr != null ? "FC repouso " + d.rhr + " · " : ""}${d.sleep != null ? "Sono " + d.sleep + "%" + (d.sleepH ? " (" + d.sleepH + " h)" : "") : ""}${d.strain != null ? " · Strain hoje " + d.strain : ""}</div>
+    <div class="hint" style="margin-top:4px">${whoopAdvice(d.rec)}</div></div>`;
+}
+function whoopSettings() {
+  const w = S.whoop || {}, on = !!w.r;
+  return `<div class="card"><b>⌚ Whoop</b>
+    <div class="hint" style="margin:6px 0">Mostra recovery, HRV e sono no app e cruza com seus treinos. Precisa do mini-servidor (veja o passo a passo).</div>
+    <label>Endereço do servidor (termina em workers.dev)</label><input data-wurl="1" value="${esc(w.url || "")}" placeholder="https://treino-whoop.seunome.workers.dev">
+    ${on ? `<div class="hint" style="margin-top:8px">${w.expired ? "⚠ Acesso expirou. Conecte de novo." : "Conectado ✔"}</div><div class="row" style="margin-top:8px"><button data-a="whoopsync">Atualizar agora</button><button class="danger fix" data-a="whoopdisc">Desconectar</button></div>${w.expired ? `<button class="pri" data-a="whoopconnect" style="width:100%;margin-top:8px">Conectar de novo</button>` : ""}`
+      : `<button class="pri" data-a="whoopconnect" style="width:100%;margin-top:8px">Conectar ao Whoop</button>`}
+  </div>`;
+}
+
 /* ---------- Aviso com tela bloqueada (ntfy) ---------- */
 function ntfyTopic() { if (!S.ntfyTopic) { const a = new Uint8Array(6); crypto.getRandomValues(a); S.ntfyTopic = "treino-" + [...a].map(x => x.toString(16).padStart(2, "0")).join(""); save(); } return S.ntfyTopic; }
 function ntfyCall(path, params) {
@@ -348,7 +413,7 @@ function viewHoje() {
     <div class="sub">${n.exercises.length} exercícios · ${n.exercises.reduce((a, e) => a + (+e.sets || 0), 0)} séries${last ? " · último treino: " + fmtDate(last.date) : ""}</div><br>
     ${n.cardio ? `<div class="sub" style="margin-bottom:10px">🏃 Cardio: ${esc(n.cardio)}</div>` : ""}<button class="hero-btn" data-a="start" data-id="${n.id}">Iniciar treino</button></div>
     <div class="card"><b>Sequência</b><div class="seq">${seq}</div></div>
-    ${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
+    ${whoopCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
       return `<div class="ex"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${e.sets}×${esc(e.reps)}</span><span class="tag">${e.rest}s</span>${l ? `<div class="hint">Última vez: ${l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}</div>`; }).join("")}</div>
     <details class="card"><summary>Fazer outro treino hoje</summary>${S.plans.map(p => `<button style="margin:8px 6px 0 0" data-a="start" data-id="${p.id}">${esc(p.name)}</button>`).join("")}<div></div><button style="margin-top:8px" data-a="cardioonly">🏃 Registrar só cardio (dia sem treino)</button></details>`;
 }
@@ -375,6 +440,7 @@ function viewPlanos() {
     <div class="fix"><button class="sm" data-a="up" data-i="${i}">↑</button> <button class="sm" data-a="down" data-i="${i}">↓</button> <button class="sm" data-a="edit" data-id="${p.id}">Editar</button></div></div></div>`).join("") || `<div class="empty">Sem planos.</div>`}
   <button class="pri" data-a="newplan" style="width:100%;margin-top:8px">+ Novo plano</button>
   <div class="card"><button data-a="toggleauto" style="width:100%">Descanso automático ao marcar série: ${S.autoRest !== false ? "LIGADO" : "desligado"}</button></div>
+  ${whoopSettings()}
   <div class="card"><b>🔔 Aviso com a tela bloqueada</b>
     <div class="hint" style="margin:6px 0">O navegador não toca nem avisa com a tela bloqueada. Este recurso manda uma notificação do app gratuito <b>ntfy</b> quando o descanso acabar.</div>
     <button data-a="ntfyon" style="width:100%">Aviso por notificação: ${S.ntfyOn ? "LIGADO" : "desligado"}</button>
@@ -401,13 +467,13 @@ function viewHist() {
   if (!S.history.length) return `<div class="empty">Seus treinos finalizados aparecem aqui.</div>`;
   const names = [...new Set(S.history.flatMap(h => h.exercises.map(e => e.name)))];
   const prog = names.map(n => ({ n, s: exerciseSeries(n) })).filter(x => x.s.length >= 2);
-  return `${cardioStrip(14)}<h2 style="margin-top:8px">Treinos</h2>${[...S.history].reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
+  return `${cardioStrip(14)}<h2 style="margin-top:8px">Treinos</h2>${[...S.history].reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.whoop ? " · " + wDot(h.whoop.rec) + " Whoop " + h.whoop.rec + "%" : ""}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
     ${openHist === h.id ? h.exercises.map(e => `<div class="ex"><div class="ex-name">${esc(e.name)}</div><div class="hint">${e.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div></div>`).join("") + `<button class="sm danger" data-a="delhist" data-id="${h.id}" style="margin-top:8px">Apagar</button>` : ""}</div>`).join("")}
   ${prog.length ? `<h2>Evolução de carga</h2>${prog.map(p => { const v = p.s.map(x => x.kg), best = Math.max(...v);
     return `<div class="card"><div class="row"><b>${esc(p.n)}</b><span class="fix sub">atual <b>${v[v.length - 1]}kg</b> · recorde <span class="pr">${best}kg</span></span></div>${spark(v)}</div>`; }).join("")}` : ""}`;
 }
 function exportText() {
-  const data = { cardio_goal_min: S.cardioGoal, plans: S.plans.map(({ name, color, cardio, exercises }) => ({ name, color, cardio, exercises })), recent_history: S.history.slice(-20).map(h => ({ date: h.date.slice(0, 10), plan: h.planName, minutes: h.minutes, cardio: h.cardio, exercises: h.exercises })) };
+  const data = { cardio_goal_min: S.cardioGoal, plans: S.plans.map(({ name, color, cardio, exercises }) => ({ name, color, cardio, exercises })), whoop_recente: S.whoopHist ? Object.entries(S.whoopHist).slice(-14) : undefined, recent_history: S.history.slice(-20).map(h => ({ whoop_no_treino: h.whoop, date: h.date.slice(0, 10), plan: h.planName, minutes: h.minutes, cardio: h.cardio, exercises: h.exercises })) };
   return "Aqui estão meus planos de treino e meu histórico recente do meu app. Analise minha evolução, aponte estagnações e sugira ajustes de séries, repetições e cargas. Se quiser mudar o plano, devolva um JSON no mesmo formato de \"plans\".\n\n" + JSON.stringify(data, null, 1);
 }
 function viewClaude() {
@@ -689,6 +755,7 @@ document.addEventListener("input", e => {
   if (d.c && S.session) { const c = S.session.cardio; c[d.c] = e.target.value;
     if (d.c === "type" && c.done === null) { c.done = true; save(); render(); return; }
     save(); if (d.c === "min") { const el = $("#cm-hint"); if (el) el.textContent = cardioHint(c); } }
+  if (d.wurl) { S.whoop = S.whoop || {}; S.whoop.url = e.target.value.trim().replace(/\/+$/, ""); save(); }
   if (d.g) { S.cardioGoal = +e.target.value || 20; save(); }
   if (d.r !== undefined && S.session) { const x = S.session.exercises[+d.r]; x.rest = +e.target.value || 0;
     const pl = S.plans.find(q => q.id === S.session.planId), pe = pl && pl.exercises.find(q => q.name === x.name); if (pe) pe.rest = x.rest; save(); }
@@ -707,6 +774,9 @@ document.addEventListener("click", async e => {
   else if (a === "finish") finishSession();
   else if (a === "cardio-yes") { const c = S.session.cardio; c.done = true; if (!+c.min) c.min = S.cardioGoal; save(); render(); }
   else if (a === "rest") { const x = S.session.exercises[+d.e]; startTimer(+x.rest || 60, x.name); }
+  else if (a === "whoopconnect") { if (!S.whoop || !S.whoop.url) { toast("Cole o endereço do servidor primeiro"); return; } location.href = S.whoop.url + "/start"; }
+  else if (a === "whoopsync") { whoopSync(true); }
+  else if (a === "whoopdisc") { if (confirm("Desconectar o Whoop deste app?")) { S.whoop = { url: S.whoop && S.whoop.url }; save(); render(); } }
   else if (a === "ntfyon") { S.ntfyOn = !S.ntfyOn; ntfyTopic(); save(); render(); }
   else if (a === "ntfytest") { ntfySchedule(10, "", true); toast("Teste enviado: bloqueie a tela"); }
   else if (a === "toggleauto") { S.autoRest = S.autoRest === false; save(); render(); }
@@ -740,7 +810,7 @@ document.addEventListener("click", async e => {
 });
 async function copy(t, msg) { try { await navigator.clipboard.writeText(t); toast(msg); } catch { prompt("Copie o texto abaixo:", t); } }
 
-render();
+whoopHash(); render(); if (S.whoop && S.whoop.r && (!S.whoop.d || Date.now() - S.whoop.d.ts > 30 * 60000)) whoopSync();
 if (S.session) tab = "hoje";
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
