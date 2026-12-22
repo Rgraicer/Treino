@@ -210,6 +210,15 @@ function lastOf(name) {
   return null;
 }
 const newCardio = () => ({ type: "", done: null, min: S.cardioGoal, why: "" });
+function repTop(reps) { const t = String(reps || ""); if (/\d ?s\b/.test(t)) return 0; const m = t.match(/\d+/g); return m ? +m[m.length - 1] : 0; }
+function suggestLoad(e) {
+  if (/^Mobilidade/.test(e.name)) return null;
+  const l = lastOf(e.name), top = repTop(e.reps); if (!l || !top) return null;
+  if (l.sets.length < (+e.sets || 0) || !l.sets.every(x => x.reps >= top)) return null;
+  const kg = l.sets[l.sets.length - 1].kg; if (!(kg > 0)) return null;
+  const to = Math.max(kg + 0.5, Math.round(kg * 1.025 / 0.5) * 0.5);
+  return { from: kg, to, top };
+}
 function startCardioOnly() {
   S.session = { planId: null, planName: "Só cardio", color: "#8b96a5", cardioOnly: true, cardio: newCardio(), start: Date.now(), exercises: [] };
   save(); render();
@@ -217,10 +226,10 @@ function startCardioOnly() {
 function startSession(planId) {
   const p = S.plans.find(x => x.id === planId); if (!p) return;
   S.session = { planId: p.id, planName: p.name, color: p.color || PALETTE[0], cardio: newCardio(), cardioSug: p.cardio || "", start: Date.now(), exercises: p.exercises.map(e => {
-    const l = lastOf(e.name);
+    const l = lastOf(e.name), sug = suggestLoad(e);
     return { name: e.name, target: e.sets + "×" + e.reps, rest: e.rest ?? 60, note: e.note || "",
       last: l ? l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ") : "",
-      sets: Array.from({ length: +e.sets || 3 }, (_, i) => ({ kg: l && l.sets[Math.min(i, l.sets.length - 1)] ? l.sets[Math.min(i, l.sets.length - 1)].kg : "", reps: "", done: false })) };
+      sug, sets: Array.from({ length: +e.sets || 3 }, (_, i) => ({ kg: sug ? sug.to : (l && l.sets[Math.min(i, l.sets.length - 1)] ? l.sets[Math.min(i, l.sets.length - 1)].kg : ""), reps: "", done: false })) };
   }) };
   save(); ntfyFim(S.session.start); render();
 }
@@ -349,7 +358,7 @@ function viewSession() {
   const s = S.session;
   return `<div class="card" style="border-left:5px solid ${s.color || "#ff6a2b"}"><b>${esc(s.planName)}</b><div class="sub">Em andamento desde ${new Date(s.start).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</div></div>
   ${s.exercises.map((e, ei) => `<div class="card"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${esc(e.target)}</span><span class="tag">${e.rest}s</span>
-    ${e.last ? `<div class="hint">Última vez: ${esc(e.last)}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}
+    ${e.last ? `<div class="hint">Última vez: ${esc(e.last)}</div>` : ""}${e.sug ? `<div class="hint" style="color:#2ecc71">↑ Subir a carga: ${e.sug.from} → ${e.sug.to} kg (você fez ${e.sug.top}+ reps em todas as séries)</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}
     <div class="sets"><div class="h">SÉRIE</div><div class="h">KG</div><div class="h">REPS</div><div class="h">OK</div>
     ${e.sets.map((x, si) => `<div class="n">${si + 1}</div>
       <input inputmode="decimal" data-f="kg" data-e="${ei}" data-s="${si}" value="${esc(x.kg)}" placeholder="0">
