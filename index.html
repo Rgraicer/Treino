@@ -343,6 +343,8 @@ function viewHoje() {
       return `<div class="ex"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${e.sets}×${esc(e.reps)}</span><span class="tag">${e.rest}s</span>${l ? `<div class="hint">Última vez: ${l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}</div>`; }).join("")}</div>
     <details class="card"><summary>Fazer outro treino hoje</summary>${S.plans.map(p => `<button style="margin:8px 6px 0 0" data-a="start" data-id="${p.id}">${esc(p.name)}</button>`).join("")}<div></div><button style="margin-top:8px" data-a="cardioonly">🏃 Registrar só cardio (dia sem treino)</button></details>`;
 }
+function repOpts(cur) { const a = Array.from({ length: 30 }, (_, i) => String(i + 1)); if (cur && !a.includes(String(cur))) a.push(String(cur));
+  return a.map(v => `<option value="${v}" ${String(cur) === v ? "selected" : ""}>${v}</option>`).join(""); }
 function viewSession() {
   const s = S.session;
   return `<div class="card" style="border-left:5px solid ${s.color || "#ff6a2b"}"><b>${esc(s.planName)}</b><div class="sub">Em andamento desde ${new Date(s.start).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</div></div>
@@ -351,7 +353,7 @@ function viewSession() {
     <div class="sets"><div class="h">SÉRIE</div><div class="h">KG</div><div class="h">REPS</div><div class="h">OK</div>
     ${e.sets.map((x, si) => `<div class="n">${si + 1}</div>
       <input inputmode="decimal" data-f="kg" data-e="${ei}" data-s="${si}" value="${esc(x.kg)}" placeholder="0">
-      <input inputmode="numeric" data-f="reps" data-e="${ei}" data-s="${si}" value="${esc(x.reps)}" placeholder="0">
+      <select data-f="reps" data-e="${ei}" data-s="${si}"><option value="">—</option>${repOpts(x.reps)}</select>
       <button class="chk ${x.done ? "on" : ""}" data-a="chk" data-e="${ei}" data-s="${si}">✓</button>`).join("")}</div>
     <div class="row" style="margin-top:8px"><button class="sm fix" data-a="addset" data-e="${ei}">+ série</button>${e.rest > 0 ? `<button class="sm" data-a="rest" data-e="${ei}">⏱ Descanso</button><input class="fix" style="width:70px;padding:6px" inputmode="numeric" data-r="${ei}" value="${e.rest}"><span class="fix sub">s</span>` : ""}</div></div>`).join("")}
   ${cardioCard(s)}
@@ -671,7 +673,10 @@ function render() {
 $("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; tab = b.dataset.tab; editing = null; render(); scrollTo(0, 0); });
 document.addEventListener("input", e => {
   const d = e.target.dataset; if (!d) return;
-  if (d.f && S.session) { S.session.exercises[+d.e].sets[+d.s][d.f] = e.target.value; save(); }
+  if (d.f && S.session) { const sets = S.session.exercises[+d.e].sets, cur = sets[+d.s], old = cur[d.f]; cur[d.f] = e.target.value;
+    if (d.f === "kg") for (let i = +d.s + 1; i < sets.length; i++) { const x = sets[i];
+      if (!x.done && (x.kg === "" || x.kg === old)) { x.kg = e.target.value; const el = document.querySelector(`input[data-f="kg"][data-e="${d.e}"][data-s="${i}"]`); if (el) el.value = x.kg; } }
+    save(); }
   if (d.c && S.session) { const c = S.session.cardio; c[d.c] = e.target.value;
     if (d.c === "type" && c.done === null) { c.done = true; save(); render(); return; }
     save(); if (d.c === "min") { const el = $("#cm-hint"); if (el) el.textContent = cardioHint(c); } }
