@@ -222,7 +222,7 @@ function startSession(planId) {
       last: l ? l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ") : "",
       sets: Array.from({ length: +e.sets || 3 }, (_, i) => ({ kg: l && l.sets[Math.min(i, l.sets.length - 1)] ? l.sets[Math.min(i, l.sets.length - 1)].kg : "", reps: "", done: false })) };
   }) };
-  save(); render();
+  save(); ntfyFim(S.session.start); render();
 }
 function finishSession() {
   const s = S.session; if (!s) return;
@@ -232,12 +232,12 @@ function finishSession() {
   const cardio = { type: c.type, done: c.done === true, min: c.done === true ? (+c.min || 0) : 0, why: c.why || "" };
   if (!ex.length && !cardio.done && !(s.cardioOnly && c.done === false)) {
     if (!confirm("Nenhuma série nem cardio marcados. Descartar este treino?")) return;
-    S.session = null; ntfyCancel(); stopTimer(); save(); toast("Treino descartado"); render(); return;
+    S.session = null; ntfyCancel(); ntfyFimCancel(); stopTimer(); save(); toast("Treino descartado"); render(); return;
   }
   S.history.push({ id: uid(), date: new Date().toISOString(), planId: s.planId, planName: s.planName, color: s.color, cardioOnly: !!s.cardioOnly,
     minutes: Math.round((Date.now() - s.start) / 60000), cardio,
     exercises: ex.map(e => ({ ...e, sets: e.sets.map(x => ({ ...x, done: true })) })) });
-  S.session = null; ntfyCancel(); stopTimer(); save(); toast("Treino salvo ✔"); render();
+  S.session = null; ntfyCancel(); ntfyFimCancel(); stopTimer(); save(); toast("Treino salvo ✔"); render();
 }
 const dk = d => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
 function cardioHint(c) {
@@ -309,6 +309,10 @@ function ntfySchedule(sec, label, test) {
   ntfyCall("publish", { message: test ? "Teste: o aviso funciona 💪" : "Hora da próxima série" + (label ? " · " + label : ""), title: "Treino", delay: Math.round(sec) + "s", priority: "4", sequence_id: test ? "teste" : "descanso", tags: "muscle" });
 }
 function ntfyCancel() { if (S.ntfyOn) ntfyCall("descanso/delete"); }
+const FIM_MIN = 90;
+function ntfyFim(startMs) { if (!S.ntfyOn) return; const sec = Math.round((startMs + FIM_MIN * 60000 - Date.now()) / 1000);
+  if (sec >= 10) ntfyCall("publish", { message: "Você finalizou o treino? Ele ainda está aberto no app.", title: "Treino ainda aberto", delay: sec + "s", priority: "4", sequence_id: "fim", tags: "warning" }); }
+function ntfyFimCancel() { if (S.ntfyOn) ntfyCall("fim/delete"); }
 let wl = null;
 async function keepAwake(on) {
   try { if (on && "wakeLock" in navigator && !wl) { wl = await navigator.wakeLock.request("screen"); wl.addEventListener("release", () => { wl = null; }); }
@@ -698,7 +702,7 @@ document.addEventListener("click", async e => {
   else if (a === "cardio-no") { S.session.cardio.done = false; save(); render(); }
   else if (a === "cardioonly") startCardioOnly();
   else if (a === "color") { cur().color = d.col; save(); render(); }
-  else if (a === "cancel") { if (confirm("Descartar este treino em andamento?")) { S.session = null; ntfyCancel(); stopTimer(); save(); render(); } }
+  else if (a === "cancel") { if (confirm("Descartar este treino em andamento?")) { S.session = null; ntfyCancel(); ntfyFimCancel(); stopTimer(); save(); render(); } }
   else if (a === "tx") { ntfyCancel(); stopTimer(); }
   else if (a === "t+") { tEnd += 15000; tick(); ntfySchedule((tEnd - Date.now()) / 1000, tLabel.replace("Descanso · ", "")); }
   else if (a === "up") { mv(S.plans, +d.i, -1); save(); render(); }
