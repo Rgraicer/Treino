@@ -454,7 +454,7 @@ function viewHoje() {
     ${n.cardio ? `<div class="sub" style="margin-bottom:10px">🏃 Cardio: ${esc(n.cardio)}</div>` : ""}<button class="hero-btn" data-a="start" data-id="${n.id}">Iniciar treino</button></div>
     <div class="card"><b>Sequência</b><div class="seq">${seq}</div></div>
     ${S.plans.filter(p => p.avulso).map(p => `<div class="card"><div class="row"><div><b>🧘 ${esc(p.name.split("–")[0].trim())}: Mobilidade</b><div class="sub">${p.exercises.length} movimentos, fora da sequência dos treinos</div></div><button class="sm fix" data-a="start" data-id="${p.id}">Fazer</button></div></div>`).join("")}
-    ${whoopCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
+    ${whoopCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
       return `<div class="ex"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${e.sets}×${esc(e.reps)}</span><span class="tag">${e.rest}s</span>${l ? `<div class="hint">Última vez: ${l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}</div>`; }).join("")}</div>
     <details class="card"><summary>Fazer outro treino hoje</summary>${S.plans.map(p => `<button style="margin:8px 6px 0 0" data-a="start" data-id="${p.id}">${esc(p.name)}</button>`).join("")}<div></div><button style="margin-top:8px" data-a="cardioonly">🏃 Registrar só cardio (dia sem treino)</button></details>`;
 }
@@ -474,6 +474,40 @@ function viewSession() {
   ${cardioCard(s)}
   <div class="row"><button class="pri" data-a="finish">Finalizar treino</button><button class="danger fix" data-a="cancel">Cancelar</button></div>`;
 }
+/* ---------- Meta corporal (InBody) ---------- */
+let bf = {};
+const num = v => parseFloat(String(v == null ? "" : v).replace(",", ".")) || 0;
+const bodyDef = () => ({ goal: 12, deadline: dk(new Date(Date.now() + 60 * 864e5)), meas: [] });
+const fmtD = d => new Date(d + "T12:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+const f1k = v => (Math.round(v * 10) / 10).toLocaleString("pt-BR");
+function bodyCalc() {
+  const B = S.body; if (!B || !B.meas.length) return null;
+  const m = B.meas[B.meas.length - 1], f = B.meas[0], goal = +B.goal || 12;
+  const lean = m.magra || m.peso * (1 - m.pgc / 100), tw = lean / (1 - goal / 100), lose = Math.max(0, m.peso - tw);
+  const days = Math.ceil((new Date(B.deadline + "T12:00") - Date.now()) / 864e5), weeks = Math.max(1, days / 7);
+  const prog = f.pgc > goal ? Math.max(0, Math.min(100, (f.pgc - m.pgc) / (f.pgc - goal) * 100)) : (m.pgc <= goal ? 100 : 0);
+  const next = new Date(new Date(m.date + "T12:00").getTime() + 14 * 864e5), due = Date.now() > next.getTime();
+  return { m, f, goal, lean, tw, lose, days, perWeek: lose / weeks, prog, next: dk(next), due };
+}
+function bodyCard() {
+  const c = bodyCalc();
+  if (!c) return `<div class="card"><div class="row"><div><b>🎯 Meta corporal</b><div class="sub">Defina sua meta de gordura e registre o InBody.</div></div><button class="sm fix" data-a="gobody">Definir</button></div></div>`;
+  return `<div class="card"><div class="row"><b>🎯 Meta: ${c.goal}% de gordura</b><span class="fix sub">${c.days > 0 ? c.days + " dias" : "prazo vencido"}</span></div>
+    <div style="height:8px;border-radius:6px;background:var(--line);margin:8px 0;overflow:hidden"><div style="height:100%;width:${Math.round(c.prog)}%;background:var(--ac)"></div></div>
+    <div class="hint">Hoje ${f1k(c.m.pgc)}% (${fmtD(c.m.date)}) · peso ${f1k(c.m.peso)} kg · massa magra ${f1k(c.lean)} kg</div>
+    <div class="hint">Para chegar a ${c.goal}% mantendo a massa magra: ~${f1k(c.tw)} kg, ou seja, ${f1k(c.lose)} kg de gordura (${f1k(c.perWeek)} kg/semana).</div>
+    <div class="hint" style="margin-top:4px;${c.due ? "color:#f1c40f" : ""}">${c.due ? "⚠ Hora de medir de novo (a cada 14 dias, de manhã e em jejum)." : "Próxima medição: " + fmtD(c.next)}</div></div>`;
+}
+function bodySettings() {
+  const B = S.body || bodyDef(), L = B.meas.slice().reverse();
+  return `<div class="card"><b>🎯 Meta corporal</b>
+    <div class="row" style="margin-top:6px"><div><label>Meta de gordura (%)</label><input inputmode="decimal" data-bg="goal" value="${esc(B.goal)}"></div><div><label>Prazo</label><input type="date" data-bg="deadline" value="${esc(B.deadline)}"></div></div>
+    <label>Nova medição (InBody)</label>
+    <div class="row"><div><label>Data</label><input type="date" data-bf="date" value="${esc(bf.date || dk(new Date()))}"></div><div><label>Peso (kg)</label><input inputmode="decimal" data-bf="peso" value="${esc(bf.peso || "")}"></div></div>
+    <div class="row"><div><label>Gordura (%)</label><input inputmode="decimal" data-bf="pgc" value="${esc(bf.pgc || "")}"></div><div><label>Massa magra (kg)</label><input inputmode="decimal" data-bf="magra" value="${esc(bf.magra || "")}"></div><div><label>Músculo esq. (kg)</label><input inputmode="decimal" data-bf="musc" value="${esc(bf.musc || "")}"></div></div>
+    <button class="pri" data-a="bodysave" style="width:100%;margin-top:10px">Salvar medição</button>
+    ${L.length ? `<div class="hint" style="margin-top:10px">${L.slice(0, 6).map((m, i) => `<div class="row" style="margin-top:4px"><span>${fmtD(m.date)} · ${f1k(m.peso)} kg · ${f1k(m.pgc)}% · magra ${f1k(m.magra)}${m.musc ? " · músc. " + f1k(m.musc) : ""}</span><button class="sm danger fix" data-a="bodydel" data-i="${B.meas.length - 1 - i}">✕</button></div>`).join("")}</div>` : ""}</div>`;
+}
 function viewPlanos() {
   if (editing) return viewEdit();
   return `<div class="sub" style="margin:6px 4px">A ordem abaixo é a sequência dos treinos.</div>
@@ -481,6 +515,7 @@ function viewPlanos() {
     <div class="fix"><button class="sm" data-a="up" data-i="${i}">↑</button> <button class="sm" data-a="down" data-i="${i}">↓</button> <button class="sm" data-a="edit" data-id="${p.id}">Editar</button></div></div></div>`).join("") || `<div class="empty">Sem planos.</div>`}
   <button class="pri" data-a="newplan" style="width:100%;margin-top:8px">+ Novo plano</button>
   <div class="card"><button data-a="toggleauto" style="width:100%">Descanso automático ao marcar série: ${S.autoRest !== false ? "LIGADO" : "desligado"}</button></div>
+  ${bodySettings()}
   ${whoopSettings()}
   <div class="card"><b>🔔 Aviso com a tela bloqueada</b>
     <div class="hint" style="margin:6px 0">O navegador não toca nem avisa com a tela bloqueada. Este recurso manda uma notificação do app gratuito <b>ntfy</b> quando o descanso acabar.</div>
@@ -533,7 +568,7 @@ function histEditForm() {
     <button class="sm danger" data-a="delhist" data-id="${h.id}" style="margin-top:10px">Apagar este treino</button></div>`;
 }
 function exportText() {
-  const data = { cardio_goal_min: S.cardioGoal, plans: S.plans.map(({ name, color, cardio, exercises }) => ({ name, color, cardio, exercises })), whoop_recente: S.whoopHist ? Object.entries(S.whoopHist).slice(-14) : undefined, recent_history: S.history.slice(-20).map(h => ({ whoop_no_treino: h.whoop, esforco_whoop: h.wo, date: h.date.slice(0, 10), plan: h.planName, minutes: h.minutes, cardio: h.cardio, exercises: h.exercises })) };
+  const data = { meta_corporal: S.body ? { meta_gordura_pct: S.body.goal, prazo: S.body.deadline, medicoes: S.body.meas.slice(-6) } : undefined, cardio_goal_min: S.cardioGoal, plans: S.plans.map(({ name, color, cardio, exercises }) => ({ name, color, cardio, exercises })), whoop_recente: S.whoopHist ? Object.entries(S.whoopHist).slice(-14) : undefined, recent_history: S.history.slice(-20).map(h => ({ whoop_no_treino: h.whoop, esforco_whoop: h.wo, date: h.date.slice(0, 10), plan: h.planName, minutes: h.minutes, cardio: h.cardio, exercises: h.exercises })) };
   return "Aqui estão meus planos de treino e meu histórico recente do meu app. Analise minha evolução, aponte estagnações e sugira ajustes de séries, repetições e cargas. Se quiser mudar o plano, devolva um JSON no mesmo formato de \"plans\".\n\n" + JSON.stringify(data, null, 1);
 }
 function viewClaude() {
@@ -823,6 +858,8 @@ document.addEventListener("input", e => {
     save(); if (d.c === "min") { const el = $("#cm-hint"); if (el) el.textContent = cardioHint(c); } }
   if (d.wurl) { S.whoop = S.whoop || {}; S.whoop.url = e.target.value.trim().replace(/\/+$/, ""); save(); }
   if (d.g) { S.cardioGoal = +e.target.value || 20; save(); }
+  if (d.bf) bf[d.bf] = e.target.value;
+  if (d.bg) { S.body = S.body || bodyDef(); S.body[d.bg] = d.bg === "goal" ? (num(e.target.value) || 12) : e.target.value; save(); }
   if (d.r !== undefined && S.session) { const x = S.session.exercises[+d.r]; x.rest = +e.target.value || 0;
     const pl = S.plans.find(q => q.id === S.session.planId), pe = pl && pl.exercises.find(q => q.name === x.name); if (pe) pe.rest = x.rest; save(); }
   if (d.pf) { const p = S.plans.find(x => x.id === editing); p[d.pf] = e.target.value; save(); }
@@ -854,6 +891,11 @@ document.addEventListener("click", async e => {
   else if (a === "ntfytest") { ntfySchedule(10, "", true); toast("Teste enviado: bloqueie a tela"); }
   else if (a === "toggleauto") { S.autoRest = S.autoRest === false; save(); render(); }
   else if (a === "loadprog") { if (!confirm("Substituir seus planos pelo programa recomendado? O histórico é mantido.")) return; S.plans = PROGRAM.map(clonePlan); S.programV = PROG_V; save(); tab = "planos"; toast("Programa carregado"); render(); }
+  else if (a === "gobody") { tab = "planos"; render(); scrollTo(0, 0); }
+  else if (a === "bodysave") { const peso = num(bf.peso), pgc = num(bf.pgc); if (!(peso > 30 && pgc > 2 && pgc < 60)) { alert("Preencha peso e % de gordura."); return; }
+    S.body = S.body || bodyDef(); S.body.meas.push({ date: bf.date || dk(new Date()), peso, pgc, magra: num(bf.magra) || Math.round(peso * (1 - pgc / 100) * 10) / 10, musc: num(bf.musc) || 0 });
+    S.body.meas.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); bf = {}; save(); toast("Medição salva ✔"); render(); }
+  else if (a === "bodydel") { if (confirm("Apagar esta medição?")) { S.body.meas.splice(+d.i, 1); save(); render(); } }
   else if (a === "proglater") { S.progLater = PROG_V; save(); render(); }
   else if (a === "guide") openGuide(d.n);
   else if (a === "closeguide") closeGuide();
