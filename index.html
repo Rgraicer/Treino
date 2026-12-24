@@ -486,27 +486,27 @@ function bodyCalc() {
   const lean = m.magra || m.peso * (1 - m.pgc / 100), tw = lean / (1 - goal / 100), lose = Math.max(0, m.peso - tw);
   const days = Math.ceil((new Date(B.deadline + "T12:00") - Date.now()) / 864e5), weeks = Math.max(1, days / 7);
   const prog = f.pgc > goal ? Math.max(0, Math.min(100, (f.pgc - m.pgc) / (f.pgc - goal) * 100)) : (m.pgc <= goal ? 100 : 0);
-  const next = new Date(new Date(m.date + "T12:00").getTime() + 14 * 864e5), due = Date.now() > next.getTime();
-  return { m, f, goal, lean, tw, lose, days, perWeek: lose / weeks, prog, next: dk(next), due };
+  const lr = [...B.meas].reverse().find(x => !x.est) || m, next = new Date(new Date(lr.date + "T12:00").getTime() + 28 * 864e5), due = Date.now() > next.getTime();
+  return { m, f, goal, lean, tw, lose, days, perWeek: lose / weeks, prog, next: dk(next), due, est: !!m.est };
 }
 function bodyCard() {
   const c = bodyCalc();
   if (!c) return `<div class="card"><div class="row"><div><b>🎯 Meta corporal</b><div class="sub">Defina sua meta de gordura e registre o InBody.</div></div><button class="sm fix" data-a="gobody">Definir</button></div></div>`;
   return `<div class="card"><div class="row"><b>🎯 Meta: ${c.goal}% de gordura</b><span class="fix sub">${c.days > 0 ? c.days + " dias" : "prazo vencido"}</span></div>
     <div style="height:8px;border-radius:6px;background:var(--line);margin:8px 0;overflow:hidden"><div style="height:100%;width:${Math.round(c.prog)}%;background:var(--ac)"></div></div>
-    <div class="hint">Hoje ${f1k(c.m.pgc)}% (${fmtD(c.m.date)}) · peso ${f1k(c.m.peso)} kg · massa magra ${f1k(c.lean)} kg</div>
+    <div class="hint">Hoje ${c.est ? "~" : ""}${f1k(c.m.pgc)}%${c.est ? " (estimado pelo peso)" : ""} (${fmtD(c.m.date)}) · peso ${f1k(c.m.peso)} kg · massa magra ${f1k(c.lean)} kg</div>
     <div class="hint">Para chegar a ${c.goal}% mantendo a massa magra: ~${f1k(c.tw)} kg, ou seja, ${f1k(c.lose)} kg de gordura (${f1k(c.perWeek)} kg/semana).</div>
-    <div class="hint" style="margin-top:4px;${c.due ? "color:#f1c40f" : ""}">${c.due ? "⚠ Hora de medir de novo (a cada 14 dias, de manhã e em jejum)." : "Próxima medição: " + fmtD(c.next)}</div></div>`;
+    <div class="hint" style="margin-top:4px;${c.due ? "color:#f1c40f" : ""}">${c.due ? "⚠ Hora de refazer o InBody (a cada 4 semanas). No meio do caminho, registre só o peso." : "Próximo InBody: " + fmtD(c.next) + ". Registre o peso toda semana."}</div></div>`;
 }
 function bodySettings() {
   const B = S.body || bodyDef(), L = B.meas.slice().reverse();
   return `<div class="card"><b>🎯 Meta corporal</b>
     <div class="row" style="margin-top:6px"><div><label>Meta de gordura (%)</label><input inputmode="decimal" data-bg="goal" value="${esc(B.goal)}"></div><div><label>Prazo</label><input type="date" data-bg="deadline" value="${esc(B.deadline)}"></div></div>
-    <label>Nova medição (InBody)</label>
+    <label>Nova medição (InBody completo ou só o peso)</label>
     <div class="row"><div><label>Data</label><input type="date" data-bf="date" value="${esc(bf.date || dk(new Date()))}"></div><div><label>Peso (kg)</label><input inputmode="decimal" data-bf="peso" value="${esc(bf.peso || "")}"></div></div>
-    <div class="row"><div><label>Gordura (%)</label><input inputmode="decimal" data-bf="pgc" value="${esc(bf.pgc || "")}"></div><div><label>Massa magra (kg)</label><input inputmode="decimal" data-bf="magra" value="${esc(bf.magra || "")}"></div><div><label>Músculo esq. (kg)</label><input inputmode="decimal" data-bf="musc" value="${esc(bf.musc || "")}"></div></div>
+    <div class="row"><div><label>Gordura (%), opcional</label><input inputmode="decimal" data-bf="pgc" value="${esc(bf.pgc || "")}"></div><div><label>Massa magra (kg), opcional</label><input inputmode="decimal" data-bf="magra" value="${esc(bf.magra || "")}"></div><div><label>Músculo (kg), opcional</label><input inputmode="decimal" data-bf="musc" value="${esc(bf.musc || "")}"></div></div>
     <button class="pri" data-a="bodysave" style="width:100%;margin-top:10px">Salvar medição</button>
-    ${L.length ? `<div class="hint" style="margin-top:10px">${L.slice(0, 6).map((m, i) => `<div class="row" style="margin-top:4px"><span>${fmtD(m.date)} · ${f1k(m.peso)} kg · ${f1k(m.pgc)}% · magra ${f1k(m.magra)}${m.musc ? " · músc. " + f1k(m.musc) : ""}</span><button class="sm danger fix" data-a="bodydel" data-i="${B.meas.length - 1 - i}">✕</button></div>`).join("")}</div>` : ""}</div>`;
+    ${L.length ? `<div class="hint" style="margin-top:10px">${L.slice(0, 6).map((m, i) => `<div class="row" style="margin-top:4px"><span>${fmtD(m.date)} · ${f1k(m.peso)} kg · ${m.est ? "~" : ""}${f1k(m.pgc)}%${m.est ? " (est.)" : ""} · magra ${f1k(m.magra)}${m.musc ? " · músc. " + f1k(m.musc) : ""}</span><button class="sm danger fix" data-a="bodydel" data-i="${B.meas.length - 1 - i}">✕</button></div>`).join("")}</div>` : ""}</div>`;
 }
 function viewPlanos() {
   if (editing) return viewEdit();
@@ -892,8 +892,12 @@ document.addEventListener("click", async e => {
   else if (a === "toggleauto") { S.autoRest = S.autoRest === false; save(); render(); }
   else if (a === "loadprog") { if (!confirm("Substituir seus planos pelo programa recomendado? O histórico é mantido.")) return; S.plans = PROGRAM.map(clonePlan); S.programV = PROG_V; save(); tab = "planos"; toast("Programa carregado"); render(); }
   else if (a === "gobody") { tab = "planos"; render(); scrollTo(0, 0); }
-  else if (a === "bodysave") { const peso = num(bf.peso), pgc = num(bf.pgc); if (!(peso > 30 && pgc > 2 && pgc < 60)) { alert("Preencha peso e % de gordura."); return; }
-    S.body = S.body || bodyDef(); S.body.meas.push({ date: bf.date || dk(new Date()), peso, pgc, magra: num(bf.magra) || Math.round(peso * (1 - pgc / 100) * 10) / 10, musc: num(bf.musc) || 0 });
+  else if (a === "bodysave") { const peso = num(bf.peso); let pgc = num(bf.pgc), est = false;
+    if (!(peso > 30)) { alert("Preencha o peso."); return; }
+    S.body = S.body || bodyDef(); const ref = [...S.body.meas].reverse().find(x => x.magra);
+    if (!pgc) { if (!ref) { alert("Na primeira medição, preencha também a % de gordura (do InBody)."); return; } pgc = Math.max(3, Math.round((peso - ref.magra) / peso * 1000) / 10); est = true; }
+    if (!(pgc > 2 && pgc < 60)) { alert("% de gordura inválida."); return; }
+    S.body.meas.push({ date: bf.date || dk(new Date()), peso, pgc, est, magra: est ? ref.magra : (num(bf.magra) || Math.round(peso * (1 - pgc / 100) * 10) / 10), musc: est ? 0 : (num(bf.musc) || 0) });
     S.body.meas.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); bf = {}; save(); toast("Medição salva ✔"); render(); }
   else if (a === "bodydel") { if (confirm("Apagar esta medição?")) { S.body.meas.splice(+d.i, 1); save(); render(); } }
   else if (a === "proglater") { S.progLater = PROG_V; save(); render(); }
