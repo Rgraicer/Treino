@@ -407,6 +407,67 @@ function whoopSettings() {
   </div>`;
 }
 
+/* ---------- Strava (recebe os treinos do Garmin) ---------- */
+let sRefreshing = null;
+const HRMAX = () => S.hrmax || 181, SZ = [0.5, 0.6, 0.7, 0.8, 0.9];
+const sUrl = () => (S.whoop && S.whoop.url) || "";
+function stravaHash() {
+  const h = location.hash;
+  if (h.startsWith("#strava=")) {
+    try { let b = h.slice(8).replace(/-/g, "+").replace(/_/g, "/"); while (b.length % 4) b += "=";
+      const t = JSON.parse(decodeURIComponent(escape(atob(b)))); S.strava = { ...(S.strava || {}), a: t.a, r: t.r, e: t.e, expired: false }; save(); toast("Strava conectado ✔"); } catch {}
+    history.replaceState(null, "", location.pathname + location.search); stravaSync();
+  } else if (h.startsWith("#strava_error=")) { toast("Strava: " + decodeURIComponent(h.slice(14)).slice(0, 80)); history.replaceState(null, "", location.pathname + location.search); }
+}
+async function stravaToken(force) {
+  const w = S.strava; if (!w || !w.r || !sUrl()) return null;
+  if (!force && w.a && w.e - Date.now() > 60000) return w.a;
+  if (!sRefreshing) sRefreshing = (async () => {
+    try { const r = await fetch(sUrl() + "/strava/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: S.strava.r }) });
+      const t = await r.json(); if (!r.ok || !t.a) throw 0; S.strava = { ...S.strava, a: t.a, r: t.r || S.strava.r, e: t.e }; save(); return t.a; }
+    catch { S.strava = { ...S.strava, a: "", e: 0, expired: true }; save(); return null; }
+    finally { sRefreshing = null; } })();
+  return sRefreshing;
+}
+async function stravaGet(path, retry = true) {
+  const t = await stravaToken(); if (!t) throw new Error("sem acesso");
+  const r = await fetch(sUrl() + "/strava-api/" + path, { headers: { Authorization: "Bearer " + t } });
+  if (r.status === 401 && retry) { await stravaToken(true); return stravaGet(path, false); }
+  if (!r.ok) throw new Error("Strava " + r.status);
+  return r.json();
+}
+function zonesFromStream(time, hr) {
+  const z = [0, 0, 0, 0, 0, 0], mx = HRMAX();
+  for (let i = 1; i < time.length; i++) { const dt = Math.min(time[i] - time[i - 1], 30), h = hr[i]; if (!(h > 0) || !(dt > 0)) continue; const p = h / mx; let k = 0; while (k < 5 && p >= SZ[k]) k++; z[k] += dt / 60; }
+  return z.map(v => Math.round(v * 10) / 10);
+}
+async function stravaSync(manual) {
+  if (!S.strava || !S.strava.r || !sUrl()) return;
+  try {
+    const after = Math.floor((Date.now() - 14 * 864e5) / 1000), list = await stravaGet("athlete/activities?per_page=30&after=" + after);
+    const old = Object.fromEntries(((S.strava.act) || []).map(x => [x.id, x]));
+    const cands = list.filter(x => x.has_heartrate && !/weight|strength|workout|yoga|pilates|crossfit/i.test(x.sport_type || x.type || ""));
+    const out = []; let fetched = 0;
+    for (const x of cands) {
+      const s = Date.parse(x.start_date), e = s + (x.elapsed_time || 0) * 1000; let z = old[x.id] && old[x.id].z && old[x.id].hrmax === HRMAX() ? old[x.id].z : null;
+      if (!z && fetched < 8) { fetched++; try { const st = await stravaGet("activities/" + x.id + "/streams?keys=time,heartrate&key_by_type=true"); if (st.time && st.heartrate) z = zonesFromStream(st.time.data, st.heartrate.data); } catch {} }
+      out.push({ id: x.id, s, e, sport: x.sport_type || x.type || "", avg: Math.round(x.average_heartrate || 0) || null, max: Math.round(x.max_heartrate || 0) || null, z, hrmax: HRMAX(), src: "garmin" });
+    }
+    S.strava = { ...S.strava, act: out.sort((a, b) => b.s - a.s), ts: Date.now(), expired: false }; save(); render();
+    if (manual) toast("Strava atualizado ✔");
+  } catch (e) { if (manual) toast("Strava: não consegui atualizar"); }
+}
+function stravaSettings() {
+  const w = S.strava || {}, on = !!w.r, n = (w.act || []).length;
+  return `<div class="card"><b>⌚ Garmin (via Strava)</b>
+    <div class="hint" style="margin:6px 0">O Garmin envia as atividades ao Strava e o app lê a frequência cardíaca de lá para o relatório de cardio por zonas (junto com o Whoop). Usa o mesmo endereço do servidor do Whoop.</div>
+    ${on ? `<div class="hint">${w.expired ? "⚠ Acesso expirou. Conecte de novo." : "Conectado ✔ · " + n + " atividades com FC nos últimos 14 dias"}</div><div class="row" style="margin-top:8px"><button data-a="stravasync">Atualizar agora</button><button class="danger fix" data-a="stravadisc">Desconectar</button></div>${w.expired ? `<button class="pri" data-a="stravaconnect" style="width:100%;margin-top:8px">Conectar de novo</button>` : ""}`
+      : `<button class="pri" data-a="stravaconnect" style="width:100%;margin-top:8px">Conectar ao Strava</button>`}
+    <label style="margin-top:8px">FC máxima (bpm) usada nas zonas</label><input inputmode="numeric" data-hrmax="1" value="${HRMAX()}">
+    <div class="hint">Padrão 181 (estimativa pela idade). Se você já viu uma FC maior num esforço máximo, coloque aqui.</div>
+  </div>`;
+}
+
 /* ---------- Aviso com tela bloqueada (ntfy) ---------- */
 function ntfyTopic() { if (!S.ntfyTopic) { const a = new Uint8Array(6); crypto.getRandomValues(a); S.ntfyTopic = "treino-" + [...a].map(x => x.toString(16).padStart(2, "0")).join(""); save(); } return S.ntfyTopic; }
 function ntfyCall(path, params) {
@@ -486,22 +547,26 @@ function bodyCalc() {
   const lean = m.magra || m.peso * (1 - m.pgc / 100), tw = lean / (1 - goal / 100), lose = Math.max(0, m.peso - tw);
   const days = Math.ceil((new Date(B.deadline + "T12:00") - Date.now()) / 864e5), weeks = Math.max(1, days / 7);
   const prog = f.pgc > goal ? Math.max(0, Math.min(100, (f.pgc - m.pgc) / (f.pgc - goal) * 100)) : (m.pgc <= goal ? 100 : 0);
-  const lr = [...B.meas].reverse().find(x => !x.est) || m, next = new Date(new Date(lr.date + "T12:00").getTime() + 28 * 864e5), due = Date.now() > next.getTime();
-  return { m, f, goal, lean, tw, lose, days, perWeek: lose / weeks, prog, next: dk(next), due, est: !!m.est };
+  const lr = [...B.meas].reverse().find(x => !x.est) || m, next = B.nextInbody ? new Date(B.nextInbody + "T12:00") : new Date(new Date(lr.date + "T12:00").getTime() + 28 * 864e5), due = Date.now() > next.getTime();
+  const wk = Date.now() - new Date(m.date + "T12:00").getTime() > 7 * 864e5, wl = [...B.meas].reverse().find(x => x.cintura), w0 = B.meas.find(x => x.cintura);
+  return { m, f, goal, lean, tw, lose, days, perWeek: lose / weeks, prog, next: dk(next), due, est: !!m.est, wk, wc: wl ? { now: wl.cintura, d: w0 ? wl.cintura - w0.cintura : 0 } : null };
 }
 const ZCOL = ["#6b7a8c", "#4aa3df", "#2ecc71", "#f1c40f", "#e67e22", "#e74c3c"], Z2_META = 120;
 function cardioRep() {
-  const wo = (S.whoop && S.whoop.wo) || [], cut = Date.now() - 7 * 864e5;
-  const L = wo.filter(w => w.e > cut && w.z && !/weight|strength|power|lift|functional|pilates|yoga/i.test(w.sport || ""));
+  const cut = Date.now() - 7 * 864e5, bad = /weight|strength|power|lift|functional|pilates|yoga|crossfit/i;
+  const G = ((S.strava && S.strava.act) || []).filter(w => w.e > cut && w.z);
+  const W = ((S.whoop && S.whoop.wo) || []).filter(w => w.e > cut && w.z && !bad.test(w.sport || ""));
+  const ov = (a, b) => Math.max(0, Math.min(a.e, b.e) - Math.max(a.s, b.s)) / Math.max(1, Math.min(a.e - a.s, b.e - b.s));
+  const L = G.concat(W.filter(w => !G.some(g => ov(g, w) > 0.5))).sort((a, b) => b.s - a.s);
   if (!L.length) return null;
   const z = [0, 0, 0, 0, 0, 0]; L.forEach(w => w.z.forEach((m, i) => z[i] += m));
   const act = z[1] + z[2] + z[3] + z[4] + z[5], hard = z[3] + z[4] + z[5];
-  return { L, z, act, hard, last: L[0] };
+  return { L, z, act, hard, last: L[0], garmin: G.length };
 }
 function cardioRepCard() {
-  const w = S.whoop; if (!w || !w.r || !w.d) return "";
+  if (!((S.whoop && S.whoop.r && S.whoop.d) || (S.strava && S.strava.r))) return "";
   const r = cardioRep();
-  if (!r) return `<div class="card"><b>🏃 Cardio da semana</b><div class="hint" style="margin-top:4px">Nenhum cardio com zonas no Whoop nos últimos 7 dias. Inicie uma atividade (bike, corrida, caminhada…) no app do Whoop ao fazer o cardio, ou ligue a detecção automática de atividades.</div></div>`;
+  if (!r) return `<div class="card"><b>🏃 Cardio da semana</b><div class="hint" style="margin-top:4px">Nenhum cardio com zonas nos últimos 7 dias. Registre o cardio no Garmin (atividade com FC) ou no app do Whoop.</div></div>`;
   const z2 = Math.round(r.z[2]), tot = r.z.slice(1).reduce((a, b) => a + b, 0) || 1, f = r.last, dur = Math.round((f.e - f.s) / 60000), f2 = f.z ? Math.round(f.z[2] / Math.max(1, f.z.slice(1).reduce((a, b) => a + b, 0)) * 100) : 0;
   let msg = r.hard / tot > 0.4 ? "Muito tempo acima da Zona 2: desacelere nas sessões de base (alvo ~110–130 bpm)." : r.z[1] / tot > 0.5 ? "Ritmo leve demais: aumente um pouco até entrar na Zona 2." : z2 < Z2_META ? "Faltam " + (Z2_META - z2) + " min de Zona 2 nesta semana." : "Meta de Zona 2 da semana batida ✔";
   if (r.z[4] + r.z[5] >= 4) msg += " Você fez trabalho forte (Zonas 4–5) nesta semana.";
@@ -509,7 +574,7 @@ function cardioRepCard() {
     <div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:8px 0">${[1, 2, 3, 4, 5].map(i => `<div style="width:${(r.z[i] / tot * 100).toFixed(1)}%;background:${ZCOL[i]}"></div>`).join("")}</div>
     <div class="hint">${[1, 2, 3, 4, 5].map(i => `<span style="color:${ZCOL[i]}">●</span> Z${i} ${Math.round(r.z[i])} min`).join(" · ")}</div>
     <div class="hint" style="margin-top:4px"><b>Zona 2: ${z2} de ${Z2_META} min</b>. ${msg}</div>
-    <div class="hint" style="margin-top:4px">Última sessão (${esc(f.sport || "atividade")}): ${dur} min${f.avg ? " · FC média " + f.avg : ""} · ${f2}% na Zona 2.</div></div>`;
+    <div class="hint" style="margin-top:4px">Última sessão (${esc(f.sport || "atividade")}${f.src ? ", Garmin" : ", Whoop"}): ${dur} min${f.avg ? " · FC média " + f.avg : ""} · ${f2}% na Zona 2.</div></div>`;
 }
 function bodyCard() {
   const c = bodyCalc();
@@ -518,17 +583,21 @@ function bodyCard() {
     <div style="height:8px;border-radius:6px;background:var(--line);margin:8px 0;overflow:hidden"><div style="height:100%;width:${Math.round(c.prog)}%;background:var(--ac)"></div></div>
     <div class="hint">Hoje ${c.est ? "~" : ""}${f1k(c.m.pgc)}%${c.est ? " (estimado pelo peso)" : ""} (${fmtD(c.m.date)}) · peso ${f1k(c.m.peso)} kg · massa magra ${f1k(c.lean)} kg</div>
     <div class="hint">Para chegar a ${c.goal}% mantendo a massa magra: ~${f1k(c.tw)} kg, ou seja, ${f1k(c.lose)} kg de gordura (${f1k(c.perWeek)} kg/semana).</div>
-    <div class="hint" style="margin-top:4px;${c.due ? "color:#f1c40f" : ""}">${c.due ? "⚠ Hora de refazer o InBody (a cada 4 semanas). No meio do caminho, registre só o peso." : "Próximo InBody: " + fmtD(c.next) + ". Registre o peso toda semana."}</div></div>`;
+    <div class="hint" style="margin-top:4px;${c.wk ? "color:#f1c40f" : ""}">${c.wk ? "⚠ Registre o peso e a cintura desta semana (de manhã, em jejum)." : "Próxima pesagem: dentro de 7 dias da última."}</div>
+    ${c.wc ? `<div class="hint" style="margin-top:4px">Cintura: ${f1k(c.wc.now)} cm${c.wc.d ? " (" + (c.wc.d > 0 ? "+" : "") + f1k(c.wc.d) + " cm desde a primeira)" : ""}</div>` : ""}
+    <div class="hint" style="margin-top:4px;${c.due ? "color:#f1c40f" : ""}">${c.due ? "⚠ Hora do InBody (consulta)." : "Próximo InBody: " + fmtD(c.next) + "."}</div></div>`;
 }
 function bodySettings() {
   const B = S.body || bodyDef(), L = B.meas.slice().reverse();
   return `<div class="card"><b>🎯 Meta corporal</b>
     <div class="row" style="margin-top:6px"><div><label>Meta de gordura (%)</label><input inputmode="decimal" data-bg="goal" value="${esc(B.goal)}"></div><div><label>Prazo</label><input type="date" data-bg="deadline" value="${esc(B.deadline)}"></div></div>
+    <label>Próximo InBody (data da consulta)</label><input type="date" data-bg="nextInbody" value="${esc(B.nextInbody || "")}">
     <label>Nova medição (InBody completo ou só o peso)</label>
     <div class="row"><div><label>Data</label><input type="date" data-bf="date" value="${esc(bf.date || dk(new Date()))}"></div><div><label>Peso (kg)</label><input inputmode="decimal" data-bf="peso" value="${esc(bf.peso || "")}"></div></div>
     <div class="row"><div><label>Gordura (%), opcional</label><input inputmode="decimal" data-bf="pgc" value="${esc(bf.pgc || "")}"></div><div><label>Massa magra (kg), opcional</label><input inputmode="decimal" data-bf="magra" value="${esc(bf.magra || "")}"></div><div><label>Músculo (kg), opcional</label><input inputmode="decimal" data-bf="musc" value="${esc(bf.musc || "")}"></div></div>
+    <div class="row"><div><label>Cintura no umbigo (cm), opcional</label><input inputmode="decimal" data-bf="cintura" value="${esc(bf.cintura || "")}"></div></div>
     <button class="pri" data-a="bodysave" style="width:100%;margin-top:10px">Salvar medição</button>
-    ${L.length ? `<div class="hint" style="margin-top:10px">${L.slice(0, 6).map((m, i) => `<div class="row" style="margin-top:4px"><span>${fmtD(m.date)} · ${f1k(m.peso)} kg · ${m.est ? "~" : ""}${f1k(m.pgc)}%${m.est ? " (est.)" : ""} · magra ${f1k(m.magra)}${m.musc ? " · músc. " + f1k(m.musc) : ""}</span><button class="sm danger fix" data-a="bodydel" data-i="${B.meas.length - 1 - i}">✕</button></div>`).join("")}</div>` : ""}</div>`;
+    ${L.length ? `<div class="hint" style="margin-top:10px">${L.slice(0, 6).map((m, i) => `<div class="row" style="margin-top:4px"><span>${fmtD(m.date)} · ${f1k(m.peso)} kg · ${m.est ? "~" : ""}${f1k(m.pgc)}%${m.est ? " (est.)" : ""} · magra ${f1k(m.magra)}${m.musc ? " · músc. " + f1k(m.musc) : ""}${m.cintura ? " · cintura " + f1k(m.cintura) : ""}</span><button class="sm danger fix" data-a="bodydel" data-i="${B.meas.length - 1 - i}">✕</button></div>`).join("")}</div>` : ""}</div>`;
 }
 function viewPlanos() {
   if (editing) return viewEdit();
@@ -539,6 +608,7 @@ function viewPlanos() {
   <div class="card"><button data-a="toggleauto" style="width:100%">Descanso automático ao marcar série: ${S.autoRest !== false ? "LIGADO" : "desligado"}</button></div>
   ${bodySettings()}
   ${whoopSettings()}
+  ${stravaSettings()}
   <div class="card"><b>🔔 Aviso com a tela bloqueada</b>
     <div class="hint" style="margin:6px 0">O navegador não toca nem avisa com a tela bloqueada. Este recurso manda uma notificação do app gratuito <b>ntfy</b> quando o descanso acabar.</div>
     <button data-a="ntfyon" style="width:100%">Aviso por notificação: ${S.ntfyOn ? "LIGADO" : "desligado"}</button>
@@ -878,6 +948,7 @@ document.addEventListener("input", e => {
   if (d.c && S.session) { const c = S.session.cardio; c[d.c] = e.target.value;
     if (d.c === "type" && c.done === null) { c.done = true; save(); render(); return; }
     save(); if (d.c === "min") { const el = $("#cm-hint"); if (el) el.textContent = cardioHint(c); } }
+  if (d.hrmax) { const v = Math.round(num(e.target.value)); if (v >= 150 && v <= 230) { S.hrmax = v; save(); } }
   if (d.wurl) { S.whoop = S.whoop || {}; S.whoop.url = e.target.value.trim().replace(/\/+$/, ""); save(); }
   if (d.g) { S.cardioGoal = +e.target.value || 20; save(); }
   if (d.bf) bf[d.bf] = e.target.value;
@@ -908,6 +979,9 @@ document.addEventListener("click", async e => {
   else if (a === "rest") { const x = S.session.exercises[+d.e]; startTimer(+x.rest || 60, x.name); }
   else if (a === "whoopconnect") { if (!S.whoop || !S.whoop.url) { toast("Cole o endereço do servidor primeiro"); return; } location.href = S.whoop.url + "/start"; }
   else if (a === "whoopsync") { whoopSync(true); }
+  else if (a === "stravaconnect") { if (!sUrl()) { toast("Cole o endereço do servidor no cartão do Whoop primeiro"); return; } location.href = sUrl() + "/strava/start"; }
+  else if (a === "stravasync") { stravaSync(true); }
+  else if (a === "stravadisc") { if (confirm("Desconectar o Strava deste app?")) { S.strava = null; save(); render(); } }
   else if (a === "whoopdisc") { if (confirm("Desconectar o Whoop deste app?")) { S.whoop = { url: S.whoop && S.whoop.url }; save(); render(); } }
   else if (a === "ntfyon") { S.ntfyOn = !S.ntfyOn; ntfyTopic(); save(); render(); }
   else if (a === "ntfytest") { ntfySchedule(10, "", true); toast("Teste enviado: bloqueie a tela"); }
@@ -919,7 +993,7 @@ document.addEventListener("click", async e => {
     S.body = S.body || bodyDef(); const ref = [...S.body.meas].reverse().find(x => x.magra);
     if (!pgc) { if (!ref) { alert("Na primeira medição, preencha também a % de gordura (do InBody)."); return; } pgc = Math.max(3, Math.round((peso - ref.magra) / peso * 1000) / 10); est = true; }
     if (!(pgc > 2 && pgc < 60)) { alert("% de gordura inválida."); return; }
-    S.body.meas.push({ date: bf.date || dk(new Date()), peso, pgc, est, magra: est ? ref.magra : (num(bf.magra) || Math.round(peso * (1 - pgc / 100) * 10) / 10), musc: est ? 0 : (num(bf.musc) || 0) });
+    S.body.meas.push({ date: bf.date || dk(new Date()), peso, pgc, est, magra: est ? ref.magra : (num(bf.magra) || Math.round(peso * (1 - pgc / 100) * 10) / 10), musc: est ? 0 : (num(bf.musc) || 0), cintura: num(bf.cintura) || 0 });
     S.body.meas.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0); bf = {}; save(); toast("Medição salva ✔"); render(); }
   else if (a === "bodydel") { if (confirm("Apagar esta medição?")) { S.body.meas.splice(+d.i, 1); save(); render(); } }
   else if (a === "proglater") { S.progLater = PROG_V; save(); render(); }
@@ -975,13 +1049,14 @@ const uiFresh = !!S.session || Date.now() - (ui.ts || 0) < 6 * 3600e3;
 if (uiFresh && ["hoje", "planos", "hist", "claude"].includes(ui.tab)) tab = ui.tab;
 if (uiFresh) { scrollMem = ui.scroll || {}; if (ui.openHist && S.history.some(x => x.id === ui.openHist)) openHist = ui.openHist; }
 try { history.scrollRestoration = "manual"; } catch {}
-whoopHash(); render();
+whoopHash(); stravaHash(); render();
 if (uiFresh && ui.timer && ui.timer.end && Date.now() - ui.timer.end < 5 * 60000 && S.session) { tEnd = ui.timer.end; tLabel = ui.timer.label || "Descanso"; tick(); if (tEnd > Date.now()) tInt = setInterval(tick, 250); }
 { const go = () => scrollTo(0, scrollMem[tab] || 0); go(); requestAnimationFrame(go); setTimeout(go, 250); setTimeout(go, 700); }
 { let raf = 0, deb = 0; addEventListener("scroll", () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; scrollMem[tab] = scrollY; clearTimeout(deb); deb = setTimeout(uiSave, 400); }); }, { passive: true }); }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { scrollMem[tab] = scrollY; uiSave(); } });
 addEventListener("pagehide", () => { scrollMem[tab] = scrollY; uiSave(); });
 if (S.whoop && S.whoop.r && (!S.whoop.d || Date.now() - S.whoop.d.ts > 30 * 60000)) whoopSync();
+if (S.strava && S.strava.r && (!S.strava.ts || Date.now() - S.strava.ts > 30 * 60000)) stravaSync();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
