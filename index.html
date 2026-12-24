@@ -266,7 +266,7 @@ function cardioHint(c) {
 }
 function cardioCard(s) {
   const c = s.cardio;
-  return `<div class="card"><div class="ex-name">🏃 Cardio do dia</div><div class="sub">Meta: ${S.cardioGoal} min</div>${s.cardioSug ? `<div class="hint">💡 Sugestão de hoje: ${esc(s.cardioSug)}</div>` : ""}
+  return `<div class="card"><div class="ex-name">🏃 Cardio do dia</div><div class="sub">Meta: ${S.cardioGoal} min · alvo: Zona 2, FC ~110–130 bpm (veja no relógio)</div>${s.cardioSug ? `<div class="hint">💡 Sugestão de hoje: ${esc(s.cardioSug)}</div>` : ""}
     <div class="row" style="margin-top:8px"><button class="${c.done === true ? "pri" : ""}" data-a="cardio-yes">Fiz</button><button class="${c.done === false ? "no-on" : ""}" data-a="cardio-no">Não fiz</button></div>
     <label>Qual cardio?</label><select data-c="type">${["", "Corrida", "Bike", "Escada", "Caminhada", "Elíptico", "Outro"].map(o => `<option value="${o}" ${c.type === o ? "selected" : ""}>${o || "— escolha —"}</option>`).join("")}</select>
     <label>Minutos feitos</label><input inputmode="numeric" data-c="min" value="${esc(c.min)}">
@@ -355,7 +355,7 @@ async function whoopSync(manual) {
     const d = { ts: Date.now(), rec: r && r.score ? Math.round(r.score.recovery_score) : null, hrv: r && r.score ? Math.round(r.score.hrv_rmssd_milli) : null, rhr: r && r.score ? Math.round(r.score.resting_heart_rate) : null,
       sleep: z && z.score ? Math.round(z.score.sleep_performance_percentage) : null, sleepH: ms ? Math.round(ms / 360000) / 10 : null, strain: c && c.score ? Math.round(c.score.strain * 10) / 10 : null,
       strainY: cyY && cyY.score ? Math.round(cyY.score.strain * 10) / 10 : null, hrvBase: hv.length >= 3 ? Math.round(hv.reduce((a, b) => a + b, 0) / hv.length) : null };
-    const wo = wk && wk.records ? wk.records.filter(x => x.score && x.start && x.end).map(x => ({ s: Date.parse(x.start), e: Date.parse(x.end), strain: Math.round(x.score.strain * 10) / 10, avg: x.score.average_heart_rate || null, max: x.score.max_heart_rate || null, sport: x.sport_name || "" })) : (S.whoop.wo || []);
+    const wo = wk && wk.records ? wk.records.filter(x => x.score && x.start && x.end).map(x => ({ s: Date.parse(x.start), e: Date.parse(x.end), strain: Math.round(x.score.strain * 10) / 10, avg: x.score.average_heart_rate || null, max: x.score.max_heart_rate || null, sport: x.sport_name || "", z: x.score.zone_durations ? ["zero", "one", "two", "three", "four", "five"].map(k => Math.round((x.score.zone_durations["zone_" + k + "_milli"] || 0) / 6000) / 10) : null })) : (S.whoop.wo || []);
     S.whoop = { ...S.whoop, d, wo, expired: false }; whoopMatch(); S.whoopHist = S.whoopHist || {}; if (d.rec != null) S.whoopHist[dk(new Date())] = { rec: d.rec, hrv: d.hrv, rhr: d.rhr, sleep: d.sleep }; save(); render();
     if (manual) toast("Whoop atualizado ✔");
   } catch (e) { if (manual) toast("Whoop: não consegui atualizar"); }
@@ -454,7 +454,7 @@ function viewHoje() {
     ${n.cardio ? `<div class="sub" style="margin-bottom:10px">🏃 Cardio: ${esc(n.cardio)}</div>` : ""}<button class="hero-btn" data-a="start" data-id="${n.id}">Iniciar treino</button></div>
     <div class="card"><b>Sequência</b><div class="seq">${seq}</div></div>
     ${S.plans.filter(p => p.avulso).map(p => `<div class="card"><div class="row"><div><b>🧘 ${esc(p.name.split("–")[0].trim())}: Mobilidade</b><div class="sub">${p.exercises.length} movimentos, fora da sequência dos treinos</div></div><button class="sm fix" data-a="start" data-id="${p.id}">Fazer</button></div></div>`).join("")}
-    ${whoopCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
+    ${whoopCard()}${cardioRepCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
       return `<div class="ex"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${e.sets}×${esc(e.reps)}</span><span class="tag">${e.rest}s</span>${l ? `<div class="hint">Última vez: ${l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}</div>`; }).join("")}</div>
     <details class="card"><summary>Fazer outro treino hoje</summary>${S.plans.map(p => `<button style="margin:8px 6px 0 0" data-a="start" data-id="${p.id}">${esc(p.name)}</button>`).join("")}<div></div><button style="margin-top:8px" data-a="cardioonly">🏃 Registrar só cardio (dia sem treino)</button></details>`;
 }
@@ -488,6 +488,28 @@ function bodyCalc() {
   const prog = f.pgc > goal ? Math.max(0, Math.min(100, (f.pgc - m.pgc) / (f.pgc - goal) * 100)) : (m.pgc <= goal ? 100 : 0);
   const lr = [...B.meas].reverse().find(x => !x.est) || m, next = new Date(new Date(lr.date + "T12:00").getTime() + 28 * 864e5), due = Date.now() > next.getTime();
   return { m, f, goal, lean, tw, lose, days, perWeek: lose / weeks, prog, next: dk(next), due, est: !!m.est };
+}
+const ZCOL = ["#6b7a8c", "#4aa3df", "#2ecc71", "#f1c40f", "#e67e22", "#e74c3c"], Z2_META = 120;
+function cardioRep() {
+  const wo = (S.whoop && S.whoop.wo) || [], cut = Date.now() - 7 * 864e5;
+  const L = wo.filter(w => w.e > cut && w.z && !/weight|strength|power|lift|functional|pilates|yoga/i.test(w.sport || ""));
+  if (!L.length) return null;
+  const z = [0, 0, 0, 0, 0, 0]; L.forEach(w => w.z.forEach((m, i) => z[i] += m));
+  const act = z[1] + z[2] + z[3] + z[4] + z[5], hard = z[3] + z[4] + z[5];
+  return { L, z, act, hard, last: L[0] };
+}
+function cardioRepCard() {
+  const w = S.whoop; if (!w || !w.r || !w.d) return "";
+  const r = cardioRep();
+  if (!r) return `<div class="card"><b>🏃 Cardio da semana</b><div class="hint" style="margin-top:4px">Nenhum cardio com zonas no Whoop nos últimos 7 dias. Inicie uma atividade (bike, corrida, caminhada…) no app do Whoop ao fazer o cardio, ou ligue a detecção automática de atividades.</div></div>`;
+  const z2 = Math.round(r.z[2]), tot = r.z.slice(1).reduce((a, b) => a + b, 0) || 1, f = r.last, dur = Math.round((f.e - f.s) / 60000), f2 = f.z ? Math.round(f.z[2] / Math.max(1, f.z.slice(1).reduce((a, b) => a + b, 0)) * 100) : 0;
+  let msg = r.hard / tot > 0.4 ? "Muito tempo acima da Zona 2: desacelere nas sessões de base (alvo ~110–130 bpm)." : r.z[1] / tot > 0.5 ? "Ritmo leve demais: aumente um pouco até entrar na Zona 2." : z2 < Z2_META ? "Faltam " + (Z2_META - z2) + " min de Zona 2 nesta semana." : "Meta de Zona 2 da semana batida ✔";
+  if (r.z[4] + r.z[5] >= 4) msg += " Você fez trabalho forte (Zonas 4–5) nesta semana.";
+  return `<div class="card"><div class="row"><b>🏃 Cardio da semana</b><span class="fix sub">${Math.round(r.act)} min ativos</span></div>
+    <div style="display:flex;height:10px;border-radius:6px;overflow:hidden;margin:8px 0">${[1, 2, 3, 4, 5].map(i => `<div style="width:${(r.z[i] / tot * 100).toFixed(1)}%;background:${ZCOL[i]}"></div>`).join("")}</div>
+    <div class="hint">${[1, 2, 3, 4, 5].map(i => `<span style="color:${ZCOL[i]}">●</span> Z${i} ${Math.round(r.z[i])} min`).join(" · ")}</div>
+    <div class="hint" style="margin-top:4px"><b>Zona 2: ${z2} de ${Z2_META} min</b>. ${msg}</div>
+    <div class="hint" style="margin-top:4px">Última sessão (${esc(f.sport || "atividade")}): ${dur} min${f.avg ? " · FC média " + f.avg : ""} · ${f2}% na Zona 2.</div></div>`;
 }
 function bodyCard() {
   const c = bodyCalc();
