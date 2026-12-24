@@ -193,6 +193,7 @@ S.cardioGoal = +S.cardioGoal || 20; S.plans.forEach((p, i) => { if (!p.color) p.
 let tab = "hoje";
 let editing = null; // plan id em edição
 let openHist = null;
+let editingHist = null, hDraft = null;
 
 /* ---------- Lógica ---------- */
 function nextPlan() {
@@ -304,7 +305,7 @@ function beep() {
 }
 function startTimer(sec, label) {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch {}
-  stopTimer(); tLabel = label ? "Descanso · " + label : "Descanso"; tEnd = Date.now() + sec * 1000; tick(); tInt = setInterval(tick, 250); ntfySchedule(sec, label);
+  stopTimer(); tLabel = label ? "Descanso · " + label : "Descanso"; tEnd = Date.now() + sec * 1000; uiSave(); tick(); tInt = setInterval(tick, 250); ntfySchedule(sec, label);
 }
 
 
@@ -393,7 +394,7 @@ async function keepAwake(on) {
     else if (!on && wl) { await wl.release(); wl = null; } } catch {}
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.session) keepAwake(true); });
-function stopTimer() { clearInterval(tInt); tInt = null; $("#timer").innerHTML = ""; }
+function stopTimer() { clearInterval(tInt); tInt = null; tEnd = 0; $("#timer").innerHTML = ""; uiSave(); }
 function tick() {
   const left = Math.ceil((tEnd - Date.now()) / 1000);
   if (left <= 0) { try { navigator.vibrate && navigator.vibrate([250, 120, 250]); } catch {} beep(); clearInterval(tInt); tInt = null;
@@ -468,9 +469,28 @@ function viewHist() {
   const names = [...new Set(S.history.flatMap(h => h.exercises.map(e => e.name)))];
   const prog = names.map(n => ({ n, s: exerciseSeries(n) })).filter(x => x.s.length >= 2);
   return `${cardioStrip(14)}<h2 style="margin-top:8px">Treinos</h2>${[...S.history].reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.whoop ? " · " + wDot(h.whoop.rec) + " Whoop " + h.whoop.rec + "%" : ""}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
-    ${openHist === h.id ? h.exercises.map(e => `<div class="ex"><div class="ex-name">${esc(e.name)}</div><div class="hint">${e.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div></div>`).join("") + `<button class="sm danger" data-a="delhist" data-id="${h.id}" style="margin-top:8px">Apagar</button>` : ""}</div>`).join("")}
+    ${openHist === h.id ? (editingHist === h.id && hDraft ? histEditForm() : h.exercises.map(e => `<div class="ex"><div class="ex-name">${esc(e.name)}</div><div class="hint">${e.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div></div>`).join("") + `<div class="row" style="margin-top:8px"><button class="sm" data-a="hedit" data-id="${h.id}">✏️ Editar</button><button class="sm danger fix" data-a="delhist" data-id="${h.id}">Apagar</button></div>`) : ""}</div>`).join("")}
   ${prog.length ? `<h2>Evolução de carga</h2>${prog.map(p => { const v = p.s.map(x => x.kg), best = Math.max(...v);
     return `<div class="card"><div class="row"><b>${esc(p.n)}</b><span class="fix sub">atual <b>${v[v.length - 1]}kg</b> · recorde <span class="pr">${best}kg</span></span></div>${spark(v)}</div>`; }).join("")}` : ""}`;
+}
+function histEditForm() {
+  const h = hDraft, c = h.cardio || {};
+  const types = ["", "Corrida", "Bike", "Escada", "Caminhada", "Elíptico", "Outro"]; if (c.type && !types.includes(c.type)) types.push(c.type);
+  const planSel = h.cardioOnly ? "" : `<label>Treino</label><select data-hf="plan">${S.plans.map(p => `<option value="${p.id}" ${p.id === h.planId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}${S.plans.some(p => p.id === h.planId) ? "" : `<option value="${esc(h.planId || "")}" selected>${esc(h.planName)}</option>`}</select>`;
+  return `<div style="margin-top:10px"><label>Data do treino</label><input type="date" data-hf="date" value="${esc(h.dateStr)}">
+    ${planSel}${h.cardioOnly ? "" : `<label>Duração (min)</label><input inputmode="numeric" data-hf="min" value="${esc(h.minutes)}">`}
+    ${h.exercises.map((e, ei) => `<div class="ex"><div class="row"><div class="ex-name">${esc(e.name)}</div><button class="sm danger fix" data-a="hdelex" data-e="${ei}">Remover</button></div>
+      <div class="sets"><div class="h">SÉRIE</div><div class="h">KG</div><div class="h">REPS</div><div class="h">✕</div>
+      ${e.sets.map((x, si) => `<div class="n">${si + 1}</div><input inputmode="decimal" data-hs="kg" data-e="${ei}" data-s="${si}" value="${esc(x.kg)}" placeholder="0">
+        <select data-hs="reps" data-e="${ei}" data-s="${si}"><option value="">—</option>${repOpts(x.reps || "")}</select>
+        <button class="chk" data-a="hdelset" data-e="${ei}" data-s="${si}">✕</button>`).join("")}</div>
+      <button class="sm" data-a="haddset" data-e="${ei}" style="margin-top:8px">+ série</button></div>`).join("")}
+    <label>Cardio</label><select data-hc="done"><option value="1" ${c.done ? "selected" : ""}>Feito</option><option value="0" ${c.done ? "" : "selected"}>Não feito</option></select>
+    <label>Qual cardio?</label><select data-hc="type">${types.map(o => `<option value="${esc(o)}" ${c.type === o ? "selected" : ""}>${esc(o) || "— escolha —"}</option>`).join("")}</select>
+    <label>Minutos de cardio</label><input inputmode="numeric" data-hc="min" value="${esc(c.min || "")}">
+    <label>Observação do cardio</label><input data-hc="why" value="${esc(c.why || "")}">
+    <div class="row" style="margin-top:12px"><button class="pri" data-a="hsave">Salvar alterações</button><button class="fix" data-a="hcancel">Cancelar</button></div>
+    <button class="sm danger" data-a="delhist" data-id="${h.id}" style="margin-top:10px">Apagar este treino</button></div>`;
 }
 function exportText() {
   const data = { cardio_goal_min: S.cardioGoal, plans: S.plans.map(({ name, color, cardio, exercises }) => ({ name, color, cardio, exercises })), whoop_recente: S.whoopHist ? Object.entries(S.whoopHist).slice(-14) : undefined, recent_history: S.history.slice(-20).map(h => ({ whoop_no_treino: h.whoop, date: h.date.slice(0, 10), plan: h.planName, minutes: h.minutes, cardio: h.cardio, exercises: h.exercises })) };
@@ -745,7 +765,7 @@ function render() {
   $("#app").innerHTML = { hoje: viewHoje, planos: viewPlanos, hist: viewHist, claude: viewClaude }[tab]();
   scrollTo(0, y);
 }
-$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; tab = b.dataset.tab; editing = null; render(); scrollTo(0, 0); });
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const same = b.dataset.tab === tab; scrollMem[tab] = scrollY; tab = b.dataset.tab; if (!same) editing = null; render(); scrollTo(0, same ? 0 : (scrollMem[tab] || 0)); scrollMem[tab] = scrollY; uiSave(); });
 document.addEventListener("input", e => {
   const d = e.target.dataset; if (!d) return;
   if (d.f && S.session) { const sets = S.session.exercises[+d.e].sets, cur = sets[+d.s], old = cur[d.f]; cur[d.f] = e.target.value;
@@ -761,6 +781,13 @@ document.addEventListener("input", e => {
     const pl = S.plans.find(q => q.id === S.session.planId), pe = pl && pl.exercises.find(q => q.name === x.name); if (pe) pe.rest = x.rest; save(); }
   if (d.pf) { const p = S.plans.find(x => x.id === editing); p[d.pf] = e.target.value; save(); }
   if (d.ef) { const p = S.plans.find(x => x.id === editing); const ex = p.exercises[+d.i]; ex[d.ef] = ["sets", "rest"].includes(d.ef) ? (+e.target.value || 0) : e.target.value; save(); }
+  if (hDraft) {
+    if (d.hf === "plan") { const p = S.plans.find(x => x.id === e.target.value); if (p) { hDraft.planId = p.id; hDraft.planName = p.name; hDraft.color = p.color; } }
+    else if (d.hf === "date") hDraft.dateStr = e.target.value;
+    else if (d.hf === "min") hDraft.minutes = e.target.value;
+    if (d.hs) hDraft.exercises[+d.e].sets[+d.s][d.hs] = e.target.value;
+    if (d.hc) { if (d.hc === "done") hDraft.cardio.done = e.target.value === "1"; else hDraft.cardio[d.hc] = e.target.value; }
+  }
 });
 document.addEventListener("click", async e => {
   if (e.target.id === "modal") { closeGuide(); return; }
@@ -788,7 +815,7 @@ document.addEventListener("click", async e => {
   else if (a === "color") { cur().color = d.col; save(); render(); }
   else if (a === "cancel") { if (confirm("Descartar este treino em andamento?")) { S.session = null; ntfyCancel(); ntfyFimCancel(); stopTimer(); save(); render(); } }
   else if (a === "tx") { ntfyCancel(); stopTimer(); }
-  else if (a === "t+") { tEnd += 15000; tick(); ntfySchedule((tEnd - Date.now()) / 1000, tLabel.replace("Descanso · ", "")); }
+  else if (a === "t+") { tEnd += 15000; uiSave(); tick(); ntfySchedule((tEnd - Date.now()) / 1000, tLabel.replace("Descanso · ", "")); }
   else if (a === "up") { mv(S.plans, +d.i, -1); save(); render(); }
   else if (a === "down") { mv(S.plans, +d.i, 1); save(); render(); }
   else if (a === "edit") { editing = d.id; render(); scrollTo(0, 0); }
@@ -799,8 +826,22 @@ document.addEventListener("click", async e => {
   else if (a === "exdel") { cur().exercises.splice(+d.i, 1); save(); render(); }
   else if (a === "exup") { mv(cur().exercises, +d.i, -1); save(); render(); }
   else if (a === "exdown") { mv(cur().exercises, +d.i, 1); save(); render(); }
-  else if (a === "toggle") { openHist = openHist === d.id ? null : d.id; render(); }
-  else if (a === "delhist") { if (confirm("Apagar este treino do histórico?")) { S.history = S.history.filter(h => h.id !== d.id); save(); render(); } }
+  else if (a === "toggle") { openHist = openHist === d.id ? null : d.id; if (editingHist && editingHist !== openHist) { editingHist = null; hDraft = null; } render(); uiSave(); }
+  else if (a === "hedit") { const h = S.history.find(x => x.id === d.id); if (!h) return; hDraft = JSON.parse(JSON.stringify(h)); hDraft.dateStr = dk(h.date); hDraft.minutes = h.minutes || 0; hDraft.cardio = { type: "", done: false, min: 0, why: "", ...(h.cardio || {}) }; editingHist = h.id; openHist = h.id; render(); }
+  else if (a === "hcancel") { editingHist = null; hDraft = null; render(); }
+  else if (a === "hdelset") { hDraft.exercises[+d.e].sets.splice(+d.s, 1); render(); }
+  else if (a === "haddset") { const ss = hDraft.exercises[+d.e].sets; ss.push({ kg: ss.length ? ss[ss.length - 1].kg : "", reps: "" }); render(); }
+  else if (a === "hdelex") { if (confirm("Remover este exercício do treino?")) { hDraft.exercises.splice(+d.e, 1); render(); } }
+  else if (a === "hsave") { const h = S.history.find(x => x.id === editingHist); if (!h || !hDraft) return;
+    const dr = hDraft, m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dr.dateStr || ""); if (!m) { alert("Escolha uma data válida."); return; }
+    const old = new Date(h.date), nd = new Date(+m[1], +m[2] - 1, +m[3], old.getHours(), old.getMinutes(), old.getSeconds());
+    const ex = dr.exercises.map(x => ({ name: x.name, sets: x.sets.map(t => ({ kg: +String(t.kg).replace(",", ".") || 0, reps: +t.reps || 0, done: true })).filter(t => t.reps > 0) })).filter(x => x.sets.length);
+    const c = dr.cardio, done = c.done === true;
+    if (dk(nd) !== dk(old)) delete h.whoop;
+    Object.assign(h, { date: nd.toISOString(), planId: dr.planId, planName: dr.planName, color: dr.color, minutes: +dr.minutes || 0, exercises: ex, cardio: { type: c.type || "", done, min: done ? (+c.min || 0) : 0, why: c.why || "" } });
+    S.history.sort((x, y) => new Date(x.date) - new Date(y.date));
+    editingHist = null; hDraft = null; save(); toast("Treino atualizado ✔"); render(); }
+  else if (a === "delhist") { if (confirm("Apagar este treino do histórico?")) { S.history = S.history.filter(h => h.id !== d.id); if (editingHist === d.id) { editingHist = null; hDraft = null; } save(); render(); } }
   else if (a === "copyexp") copy(exportText(), "Copiado! Cole no Claude.");
   else if (a === "bk-copy") copy(JSON.stringify(S), "Backup copiado.");
   else if (a.startsWith("imp") ) { try { const np = parsePlans($("#imp").value); if (!np.length) throw new Error("vazio");
@@ -810,8 +851,22 @@ document.addEventListener("click", async e => {
 });
 async function copy(t, msg) { try { await navigator.clipboard.writeText(t); toast(msg); } catch { prompt("Copie o texto abaixo:", t); } }
 
-whoopHash(); render(); if (S.whoop && S.whoop.r && (!S.whoop.d || Date.now() - S.whoop.d.ts > 30 * 60000)) whoopSync();
-if (S.session) tab = "hoje";
+/* ---------- Lembrar onde você estava (aba, rolagem, cronômetro) ---------- */
+const UIKEY = "treino-ui-v1";
+let scrollMem = {};
+function uiSave() { try { localStorage.setItem(UIKEY, JSON.stringify({ tab, scroll: scrollMem, openHist, timer: tEnd > 0 ? { end: tEnd, label: tLabel } : null, ts: Date.now() })); } catch {} }
+let ui = {}; try { ui = JSON.parse(localStorage.getItem(UIKEY)) || {}; } catch {}
+const uiFresh = !!S.session || Date.now() - (ui.ts || 0) < 6 * 3600e3;
+if (uiFresh && ["hoje", "planos", "hist", "claude"].includes(ui.tab)) tab = ui.tab;
+if (uiFresh) { scrollMem = ui.scroll || {}; if (ui.openHist && S.history.some(x => x.id === ui.openHist)) openHist = ui.openHist; }
+try { history.scrollRestoration = "manual"; } catch {}
+whoopHash(); render();
+if (uiFresh && ui.timer && ui.timer.end && Date.now() - ui.timer.end < 5 * 60000 && S.session) { tEnd = ui.timer.end; tLabel = ui.timer.label || "Descanso"; tick(); if (tEnd > Date.now()) tInt = setInterval(tick, 250); }
+{ const go = () => scrollTo(0, scrollMem[tab] || 0); go(); requestAnimationFrame(go); setTimeout(go, 250); setTimeout(go, 700); }
+{ let raf = 0, deb = 0; addEventListener("scroll", () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; scrollMem[tab] = scrollY; clearTimeout(deb); deb = setTimeout(uiSave, 400); }); }, { passive: true }); }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { scrollMem[tab] = scrollY; uiSave(); } });
+addEventListener("pagehide", () => { scrollMem[tab] = scrollY; uiSave(); });
+if (S.whoop && S.whoop.r && (!S.whoop.d || Date.now() - S.whoop.d.ts > 30 * 60000)) whoopSync();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
