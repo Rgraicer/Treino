@@ -200,7 +200,7 @@ S.cardioGoal = +S.cardioGoal || 20; S.plans.forEach((p, i) => { if (!p.color) p.
 let tab = "hoje";
 let editing = null; // plan id em edição
 let openHist = null;
-let editingHist = null, hDraft = null;
+let editingHist = null, hDraft = null, hFilter = "todos";
 
 /* ---------- Lógica ---------- */
 const seqPlans = () => S.plans.filter(p => !p.avulso);
@@ -572,11 +572,25 @@ function viewEdit() {
   <button style="margin-top:10px" data-a="exadd">+ Exercício</button></div>
   <div class="row"><button class="pri" data-a="editdone">Concluir</button><button class="danger fix" data-a="plandel">Excluir plano</button></div>`;
 }
+function weekKey(dt) { const d = new Date(dt); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dk(d); }
+function histWeeks() {
+  const W = {}; S.history.forEach(h => { const k = weekKey(h.date), w = W[k] = W[k] || { t: 0, c: 0, cm: 0, tm: 0 };
+    if (!h.cardioOnly) { w.t++; w.tm += +h.minutes || 0; } if (h.cardio && h.cardio.done) { w.c++; w.cm += +h.cardio.min || 0; } });
+  const ks = Object.keys(W).sort().reverse().slice(0, 4); if (!ks.length) return "";
+  return `<div class="card"><b>📊 Por semana</b>${ks.map((k, i) => { const w = W[k]; return `<div class="row" style="margin-top:6px"><span class="sub">${i === 0 ? "Esta semana" : i === 1 ? "Semana passada" : "Semana de " + fmtD(k)}</span><span class="fix">💪 <b>${w.t}</b> treino${w.t === 1 ? "" : "s"} · 🏃 <b>${w.c}</b> cardio${w.c === 1 ? "" : "s"} (${w.cm} min)</span></div>`; }).join("")}</div>`;
+}
+function cardioList() {
+  const L = [...S.history].filter(h => h.cardio).reverse();
+  if (!L.length) return `<div class="empty">Nenhum cardio registrado ainda.</div>`;
+  return L.map(h => `<div class="card" style="border-left:5px solid ${h.cardio.done ? "#2ecc71" : "#e74c3c"}"><div class="row"><div><b>${h.cardio.done ? esc(h.cardio.type || "Cardio") + " · " + h.cardio.min + " min" : "Cardio não feito"}</b><div class="sub">${fmtDate(h.date)} · ${h.cardioOnly ? "só cardio" : esc(h.planName)}${h.cardio.done && h.cardio.min >= S.cardioGoal ? " · ✔ meta" : h.cardio.done ? " · ⚠ abaixo da meta" : ""}${h.cardio.why ? " · " + esc(h.cardio.why) : ""}</div></div></div></div>`).join("");
+}
 function viewHist() {
   if (!S.history.length) return `<div class="empty">Seus treinos finalizados aparecem aqui.</div>`;
   const names = [...new Set(S.history.flatMap(h => h.exercises.map(e => e.name)))];
   const prog = names.map(n => ({ n, s: exerciseSeries(n) })).filter(x => x.s.length >= 2);
-  return `${cardioStrip(14)}<h2 style="margin-top:8px">Treinos</h2>${[...S.history].reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.whoop ? " · " + wDot(h.whoop.rec) + " Whoop " + h.whoop.rec + "%" : ""}${h.wo ? " · ⚡ strain " + h.wo.strain + (h.wo.avg ? " · FC " + h.wo.avg : "") + (h.wo.kcal ? " · " + h.wo.kcal + " kcal" : "") : ""}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
+  const flt = `<div class="row" style="gap:6px;margin:8px 0">${[["todos", "Tudo"], ["treinos", "💪 Treinos"], ["cardio", "🏃 Cardio"]].map(([k, l]) => `<button class="sm ${hFilter === k ? "pri" : ""}" style="flex:1" data-a="hfilter" data-v="${k}">${l}</button>`).join("")}</div>`;
+  if (hFilter === "cardio") return `${histWeeks()}${flt}${cardioStrip(14)}<h2 style="margin-top:8px">Cardio feito</h2>${cardioList()}`;
+  return `${histWeeks()}${flt}${cardioStrip(14)}<h2 style="margin-top:8px">${hFilter === "treinos" ? "Treinos de musculação" : "Treinos"}</h2>${[...S.history].filter(h => hFilter !== "treinos" || !h.cardioOnly).reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.whoop ? " · " + wDot(h.whoop.rec) + " Whoop " + h.whoop.rec + "%" : ""}${h.wo ? " · ⚡ strain " + h.wo.strain + (h.wo.avg ? " · FC " + h.wo.avg : "") + (h.wo.kcal ? " · " + h.wo.kcal + " kcal" : "") : ""}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
     ${openHist === h.id ? (editingHist === h.id && hDraft ? histEditForm() : h.exercises.map(e => `<div class="ex"><div class="ex-name">${esc(e.name)}</div><div class="hint">${e.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div></div>`).join("") + `<div class="row" style="margin-top:8px"><button class="sm" data-a="hedit" data-id="${h.id}">✏️ Editar</button><button class="sm danger fix" data-a="delhist" data-id="${h.id}">Apagar</button></div>`) : ""}</div>`).join("")}
   ${prog.length ? `<h2>Evolução de carga</h2>${prog.map(p => { const v = p.s.map(x => x.kg), best = Math.max(...v);
     return `<div class="card"><div class="row"><b>${esc(p.n)}</b><span class="fix sub">atual <b>${v[v.length - 1]}kg</b> · recorde <span class="pr">${best}kg</span></span></div>${spark(v)}</div>`; }).join("")}` : ""}`;
@@ -952,6 +966,7 @@ document.addEventListener("click", async e => {
   else if (a === "exdel") { cur().exercises.splice(+d.i, 1); save(); render(); }
   else if (a === "exup") { mv(cur().exercises, +d.i, -1); save(); render(); }
   else if (a === "exdown") { mv(cur().exercises, +d.i, 1); save(); render(); }
+  else if (a === "hfilter") { hFilter = d.v; render(); }
   else if (a === "toggle") { openHist = openHist === d.id ? null : d.id; if (editingHist && editingHist !== openHist) { editingHist = null; hDraft = null; } render(); uiSave(); }
   else if (a === "hedit") { const h = S.history.find(x => x.id === d.id); if (!h) return; hDraft = JSON.parse(JSON.stringify(h)); hDraft.dateStr = dk(h.date); hDraft.minutes = h.minutes || 0; hDraft.cardio = { type: "", done: false, min: 0, why: "", ...(h.cardio || {}) }; editingHist = h.id; openHist = h.id; render(); }
   else if (a === "hcancel") { editingHist = null; hDraft = null; render(); }
