@@ -268,7 +268,7 @@ function cardioCard(s) {
   const c = s.cardio;
   return `<div class="card"><div class="ex-name">🏃 Cardio do dia</div><div class="sub">Meta: ${S.cardioGoal} min · alvo: Zona 2, FC ~110–130 bpm (veja no relógio)</div>${s.cardioSug ? `<div class="hint">💡 Sugestão de hoje: ${esc(s.cardioSug)}</div>` : ""}
     <div class="row" style="margin-top:8px"><button class="${c.done === true ? "pri" : ""}" data-a="cardio-yes">Fiz</button><button class="${c.done === false ? "no-on" : ""}" data-a="cardio-no">Não fiz</button></div>
-    <label>Qual cardio?</label><select data-c="type">${["", "Corrida", "Bike", "Escada", "Caminhada", "Elíptico", "Outro"].map(o => `<option value="${o}" ${c.type === o ? "selected" : ""}>${o || "— escolha —"}</option>`).join("")}</select>
+    <label>Qual cardio?</label><select data-c="type">${["", "Corrida", "Bike", "Escada", "Caminhada", "Elíptico", "Tênis", "Outro"].map(o => `<option value="${o}" ${c.type === o ? "selected" : ""}>${o || "— escolha —"}</option>`).join("")}</select>
     <label>Minutos feitos</label><input inputmode="numeric" data-c="min" value="${esc(c.min)}">
     <div class="hint" id="cm-hint">${cardioHint(c)}</div>
     <label>Motivo / observação (opcional)</label><input data-c="why" value="${esc(c.why)}" placeholder="ex.: choveu, sem tempo, cansaço"></div>`;
@@ -354,8 +354,9 @@ async function whoopSync(manual) {
     const ss = z && z.score && z.score.stage_summary, ms = ss ? (ss.total_light_sleep_time_milli || 0) + (ss.total_slow_wave_sleep_time_milli || 0) + (ss.total_rem_sleep_time_milli || 0) : 0;
     const d = { ts: Date.now(), rec: r && r.score ? Math.round(r.score.recovery_score) : null, hrv: r && r.score ? Math.round(r.score.hrv_rmssd_milli) : null, rhr: r && r.score ? Math.round(r.score.resting_heart_rate) : null,
       sleep: z && z.score ? Math.round(z.score.sleep_performance_percentage) : null, sleepH: ms ? Math.round(ms / 360000) / 10 : null, strain: c && c.score ? Math.round(c.score.strain * 10) / 10 : null,
-      strainY: cyY && cyY.score ? Math.round(cyY.score.strain * 10) / 10 : null, hrvBase: hv.length >= 3 ? Math.round(hv.reduce((a, b) => a + b, 0) / hv.length) : null };
-    const wo = wk && wk.records ? wk.records.filter(x => x.score && x.start && x.end).map(x => ({ s: Date.parse(x.start), e: Date.parse(x.end), strain: Math.round(x.score.strain * 10) / 10, avg: x.score.average_heart_rate || null, max: x.score.max_heart_rate || null, sport: x.sport_name || "", z: x.score.zone_durations ? ["zero", "one", "two", "three", "four", "five"].map(k => Math.round((x.score.zone_durations["zone_" + k + "_milli"] || 0) / 6000) / 10) : null })) : (S.whoop.wo || []);
+      strainY: cyY && cyY.score ? Math.round(cyY.score.strain * 10) / 10 : null, kcal: c && c.score && c.score.kilojoule ? Math.round(c.score.kilojoule / 4.184) : null, kcalY: cyY && cyY.score && cyY.score.kilojoule ? Math.round(cyY.score.kilojoule / 4.184) : null,
+      eff: z && z.score && z.score.sleep_efficiency_percentage != null ? Math.round(z.score.sleep_efficiency_percentage) : null, deepM: ss ? Math.round(((ss.total_slow_wave_sleep_time_milli || 0) + (ss.total_rem_sleep_time_milli || 0)) / 60000) : null, resp: z && z.score && z.score.respiratory_rate ? Math.round(z.score.respiratory_rate * 10) / 10 : null, spo2: r && r.score && r.score.spo2_percentage ? Math.round(r.score.spo2_percentage) : null, hrvBase: hv.length >= 3 ? Math.round(hv.reduce((a, b) => a + b, 0) / hv.length) : null };
+    const wo = wk && wk.records ? wk.records.filter(x => x.score && x.start && x.end).map(x => ({ s: Date.parse(x.start), e: Date.parse(x.end), strain: Math.round(x.score.strain * 10) / 10, kcal: x.score.kilojoule ? Math.round(x.score.kilojoule / 4.184) : null, avg: x.score.average_heart_rate || null, max: x.score.max_heart_rate || null, sport: x.sport_name || "", z: x.score.zone_durations ? ["zero", "one", "two", "three", "four", "five"].map(k => Math.round((x.score.zone_durations["zone_" + k + "_milli"] || 0) / 6000) / 10) : null })) : (S.whoop.wo || []);
     S.whoop = { ...S.whoop, d, wo, expired: false }; whoopMatch(); S.whoopHist = S.whoopHist || {}; if (d.rec != null) S.whoopHist[dk(new Date())] = { rec: d.rec, hrv: d.hrv, rhr: d.rhr, sleep: d.sleep }; save(); render();
     if (manual) toast("Whoop atualizado ✔");
   } catch (e) { if (manual) toast("Whoop: não consegui atualizar"); }
@@ -365,7 +366,7 @@ function whoopMatch() {
   S.history.slice(-14).forEach(h => { if (h.wo || h.cardioOnly || !h.minutes) return;
     const end = new Date(h.date).getTime(), start = end - h.minutes * 60000;
     const best = wo.map(w => ({ w, ov: Math.min(end, w.e) - Math.max(start, w.s) })).filter(x => x.ov > 0).sort((a, b) => b.ov - a.ov)[0];
-    if (best && best.ov >= 0.4 * Math.min(end - start, best.w.e - best.w.s)) { h.wo = { strain: best.w.strain, avg: best.w.avg, max: best.w.max, min: Math.round((best.w.e - best.w.s) / 60000) }; ch = true; } });
+    if (best && best.ov >= 0.4 * Math.min(end - start, best.w.e - best.w.s)) { h.wo = { strain: best.w.strain, kcal: best.w.kcal || null, avg: best.w.avg, max: best.w.max, min: Math.round((best.w.e - best.w.s) / 60000) }; ch = true; } });
   if (ch) save();
 }
 const strainTxt = v => v < 10 ? "leve" : v < 14 ? "moderado" : v < 18 ? "forte" : "máximo";
@@ -395,6 +396,8 @@ function whoopCard() {
   const d = w.d; if (!d) return `<div class="card"><b>⌚ Whoop</b><div class="hint">Buscando dados…</div></div>`;
   return `<div class="card"><div class="row"><b>⌚ Whoop ${d.rec != null ? wDot(d.rec) + " " + d.rec + "%" : ""}</b><button class="sm fix" data-a="whoopsync">↻</button></div>
     <div class="hint">${d.hrv != null ? "HRV " + d.hrv + " ms · " : ""}${d.rhr != null ? "FC repouso " + d.rhr + " · " : ""}${d.sleep != null ? "Sono " + d.sleep + "%" + (d.sleepH ? " (" + d.sleepH + " h)" : "") : ""}${d.strain != null ? " · Strain hoje " + d.strain : ""}</div>
+    ${d.eff != null || d.deepM != null ? `<div class="hint" style="margin-top:4px">${d.eff != null ? "Eficiência do sono " + d.eff + "%" : ""}${d.deepM != null ? (d.eff != null ? " · " : "") + "profundo + REM " + Math.floor(d.deepM / 60) + " h " + (d.deepM % 60) + " min" : ""}${d.resp ? " · respiração " + d.resp + "/min" : ""}${d.spo2 ? " · SpO₂ " + d.spo2 + "%" : ""}</div>` : ""}
+    ${d.kcal ? `<div class="hint" style="margin-top:4px">Gasto de energia hoje até agora: ~${d.kcal.toLocaleString("pt-BR")} kcal${d.kcalY ? " (ontem " + d.kcalY.toLocaleString("pt-BR") + ")" : ""}. Inclui o metabolismo basal.</div>` : ""}
     ${(() => { const c = whoopCoach(); return c ? `<div class="hint" style="margin-top:4px">${c.text}${c.why ? " <i>(" + esc(c.why) + ")</i>" : ""}</div>${c.lw ? `<div class="hint" style="margin-top:4px">${c.lw}</div>` : ""}` : `<div class="hint" style="margin-top:4px">${whoopAdvice(d.rec)}</div>`; })()}</div>`;
 }
 function whoopSettings() {
@@ -573,14 +576,14 @@ function viewHist() {
   if (!S.history.length) return `<div class="empty">Seus treinos finalizados aparecem aqui.</div>`;
   const names = [...new Set(S.history.flatMap(h => h.exercises.map(e => e.name)))];
   const prog = names.map(n => ({ n, s: exerciseSeries(n) })).filter(x => x.s.length >= 2);
-  return `${cardioStrip(14)}<h2 style="margin-top:8px">Treinos</h2>${[...S.history].reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.whoop ? " · " + wDot(h.whoop.rec) + " Whoop " + h.whoop.rec + "%" : ""}${h.wo ? " · ⚡ strain " + h.wo.strain + (h.wo.avg ? " · FC " + h.wo.avg : "") : ""}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
+  return `${cardioStrip(14)}<h2 style="margin-top:8px">Treinos</h2>${[...S.history].reverse().map(h => `<div class="card" style="border-left:5px solid ${h.color || "#ff6a2b"}"><div class="row" data-a="toggle" data-id="${h.id}" style="cursor:pointer"><div><b>${esc(h.planName)}</b><div class="sub">${fmtDate(h.date)}${h.whoop ? " · " + wDot(h.whoop.rec) + " Whoop " + h.whoop.rec + "%" : ""}${h.wo ? " · ⚡ strain " + h.wo.strain + (h.wo.avg ? " · FC " + h.wo.avg : "") + (h.wo.kcal ? " · " + h.wo.kcal + " kcal" : "") : ""}${h.cardioOnly ? "" : " · " + h.minutes + " min · " + Math.round(volume(h)).toLocaleString("pt-BR") + " kg de volume"}</div>${cardioLine(h)}</div></div>
     ${openHist === h.id ? (editingHist === h.id && hDraft ? histEditForm() : h.exercises.map(e => `<div class="ex"><div class="ex-name">${esc(e.name)}</div><div class="hint">${e.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div></div>`).join("") + `<div class="row" style="margin-top:8px"><button class="sm" data-a="hedit" data-id="${h.id}">✏️ Editar</button><button class="sm danger fix" data-a="delhist" data-id="${h.id}">Apagar</button></div>`) : ""}</div>`).join("")}
   ${prog.length ? `<h2>Evolução de carga</h2>${prog.map(p => { const v = p.s.map(x => x.kg), best = Math.max(...v);
     return `<div class="card"><div class="row"><b>${esc(p.n)}</b><span class="fix sub">atual <b>${v[v.length - 1]}kg</b> · recorde <span class="pr">${best}kg</span></span></div>${spark(v)}</div>`; }).join("")}` : ""}`;
 }
 function histEditForm() {
   const h = hDraft, c = h.cardio || {};
-  const types = ["", "Corrida", "Bike", "Escada", "Caminhada", "Elíptico", "Outro"]; if (c.type && !types.includes(c.type)) types.push(c.type);
+  const types = ["", "Corrida", "Bike", "Escada", "Caminhada", "Elíptico", "Tênis", "Outro"]; if (c.type && !types.includes(c.type)) types.push(c.type);
   const planSel = h.cardioOnly ? "" : `<label>Treino</label><select data-hf="plan">${S.plans.map(p => `<option value="${p.id}" ${p.id === h.planId ? "selected" : ""}>${esc(p.name)}</option>`).join("")}${S.plans.some(p => p.id === h.planId) ? "" : `<option value="${esc(h.planId || "")}" selected>${esc(h.planName)}</option>`}</select>`;
   return `<div style="margin-top:10px"><label>Data do treino</label><input type="date" data-hf="date" value="${esc(h.dateStr)}">
     ${planSel}${h.cardioOnly ? "" : `<label>Duração (min)</label><input inputmode="numeric" data-hf="min" value="${esc(h.minutes)}">`}
