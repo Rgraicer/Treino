@@ -452,12 +452,12 @@ function viewHoje() {
   if (!n) return `<div class="empty">Você ainda não tem planos. Vá em <b>Planos</b> ou <b>Claude</b> para criar.</div>`;
   const seq = seqPlans().map(p => `<span class="${p.id === n.id ? "next" : ""}" style="${p.id === n.id ? "background:" + p.color + ";" : ""}border-color:${p.color}">${esc(p.name.split("–")[0].trim())}</span>`).join("");
   const last = S.history[S.history.length - 1];
-  return progBanner() + `<div class="card hero" style="background:linear-gradient(135deg,${n.color},${n.color}bb)"><div class="sub">Próximo treino</div><h3>${esc(n.name)}</h3>
+  return progBanner() + weekGoalCard() + `<div class="card hero" style="background:linear-gradient(135deg,${n.color},${n.color}bb)"><div class="sub">Próximo treino</div><h3>${esc(n.name)}</h3>
     <div class="sub">${n.exercises.length} exercícios · ${n.exercises.reduce((a, e) => a + (+e.sets || 0), 0)} séries${last ? " · último treino: " + fmtDate(last.date) : ""}</div><br>
     ${n.cardio ? `<div class="sub" style="margin-bottom:10px">🏃 Cardio: ${esc(n.cardio)}</div>` : ""}<button class="hero-btn" data-a="start" data-id="${n.id}">Iniciar treino</button></div>
     <div class="card"><b>Sequência</b><div class="seq">${seq}</div></div>
     ${S.plans.filter(p => p.avulso).map(p => `<div class="card"><div class="row"><div><b>🧘 ${esc(p.name.split("–")[0].trim())}: Mobilidade</b><div class="sub">${p.exercises.length} movimentos, fora da sequência dos treinos</div></div><button class="sm fix" data-a="start" data-id="${p.id}">Fazer</button></div></div>`).join("")}
-    ${weekGoalCard()}${whoopCard()}${cardioRepCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
+    ${whoopCard()}${cardioRepCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
       return `<div class="ex"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${e.sets}×${esc(e.reps)}</span><span class="tag">${e.rest}s</span>${l ? `<div class="hint">Última vez: ${l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}</div>`; }).join("")}</div>
     <details class="card"><summary>Fazer outro treino hoje</summary>${S.plans.map(p => `<button style="margin:8px 6px 0 0" data-a="start" data-id="${p.id}">${esc(p.name)}</button>`).join("")}<div></div><button style="margin-top:8px" data-a="cardioonly">🏃 Registrar só cardio (dia sem treino)</button></details>`;
 }
@@ -586,7 +586,11 @@ function weekGoalCard() {
   const line = (ic, n, goal, lbl, col) => `<div style="margin-top:8px"><div class="row"><span>${ic} ${lbl}</span><span class="fix"><b>${n}</b> de ${goal}${n >= goal ? " ✔" : ""}</span></div>${goalBar(n, goal, col)}</div>`;
   const needT = Math.max(0, g.t - w.t), needC = Math.max(0, g.c - w.c);
   const tip = (needT > left + 1 || needC > left + 1) ? `<div class="hint" style="color:#f1c40f">⚠ Faltam ${needT} treino${needT === 1 ? "" : "s"} e ${needC} cardio${needC === 1 ? "" : "s"} em ${left + 1} dia${left ? "s" : ""} (contando hoje). Dá para encaixar também sábado e domingo.</div>` : needT || needC ? `<div class="hint">Faltam ${needT} treino${needT === 1 ? "" : "s"} e ${needC} cardio${needC === 1 ? "" : "s"} (contando hoje, ${left + 1} dia${left ? "s" : ""} até domingo).</div>` : `<div class="hint">Metas da semana batidas ✔</div>`;
-  return `<div class="card"><b>🎯 Metas da semana</b>${line("💪", w.t, g.t, "Treinos", "#ff6a2b")}${line("🏃", w.c, g.c, "Cardio", "#2ecc71")}${tip}</div>`;
+  const mon = new Date(); mon.setHours(12, 0, 0, 0); mon.setDate(mon.getDate() - dow);
+  const days = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = new Date(mon); d.setDate(mon.getDate() + i); const k = dk(d), hs = S.history.filter(h => dk(h.date) === k);
+    const tr = hs.some(isTreino), cd = hs.some(h => h.cardio && h.cardio.done), today = i === dow;
+    return `<div style="flex:1;text-align:center;padding:5px 0;border-radius:8px;border:1px solid ${today ? "var(--ac)" : "var(--line)"};opacity:${i > dow ? 0.55 : 1}"><div class="sub" style="font-size:11px">${["S", "T", "Q", "Q", "S", "S", "D"][i]}</div><div style="font-size:14px;line-height:18px">${tr ? "💪" : "·"}${cd ? "🏃" : ""}</div></div>`; }).join("");
+  return `<div class="card"><b>🎯 Progresso da semana</b><div style="display:flex;gap:4px;margin-top:8px">${days}</div>${line("💪", w.t, g.t, "Treinos", "#ff6a2b")}${line("🏃", w.c, g.c, "Cardio", "#2ecc71")}${tip}</div>`;
 }
 function weekKey(dt) { const d = new Date(dt); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dk(d); }
 function histWeeks() {
