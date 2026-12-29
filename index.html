@@ -457,7 +457,7 @@ function viewHoje() {
     ${n.cardio ? `<div class="sub" style="margin-bottom:10px">🏃 Cardio: ${esc(n.cardio)}</div>` : ""}<button class="hero-btn" data-a="start" data-id="${n.id}">Iniciar treino</button></div>
     <div class="card"><b>Sequência</b><div class="seq">${seq}</div></div>
     ${S.plans.filter(p => p.avulso).map(p => `<div class="card"><div class="row"><div><b>🧘 ${esc(p.name.split("–")[0].trim())}: Mobilidade</b><div class="sub">${p.exercises.length} movimentos, fora da sequência dos treinos</div></div><button class="sm fix" data-a="start" data-id="${p.id}">Fazer</button></div></div>`).join("")}
-    ${whoopCard()}${cardioRepCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
+    ${weekGoalCard()}${whoopCard()}${cardioRepCard()}${bodyCard()}${cardioStrip(14)}<h2>Exercícios de hoje</h2><div class="card">${n.exercises.map(e => { const l = lastOf(e.name);
       return `<div class="ex"><div class="ex-name">${esc(e.name)} ${vid(e.name)}</div><span class="tag">${e.sets}×${esc(e.reps)}</span><span class="tag">${e.rest}s</span>${l ? `<div class="hint">Última vez: ${l.sets.map(s => s.reps + "×" + s.kg + "kg").join(" · ")}</div>` : ""}${e.note ? `<div class="hint">📝 ${esc(e.note)}</div>` : ""}</div>`; }).join("")}</div>
     <details class="card"><summary>Fazer outro treino hoje</summary>${S.plans.map(p => `<button style="margin:8px 6px 0 0" data-a="start" data-id="${p.id}">${esc(p.name)}</button>`).join("")}<div></div><button style="margin-top:8px" data-a="cardioonly">🏃 Registrar só cardio (dia sem treino)</button></details>`;
 }
@@ -556,7 +556,8 @@ function viewPlanos() {
     ${S.ntfyOn ? `<div class="hint" style="margin-top:8px">1) Instale o app <b>ntfy</b> (App Store). 2) Toque em + e assine o tópico:<br><b style="user-select:all">${esc(ntfyTopic())}</b><br>3) Permita notificações. Depois toque em testar e bloqueie a tela por 10 s.</div>
     <button data-a="ntfytest" style="width:100%;margin-top:8px">Testar (chega em 10 s)</button>` : ""}
   </div>
-  <div class="card"><label>Meta diária de cardio (minutos)</label><input inputmode="numeric" data-g="1" value="${S.cardioGoal}"></div>`;
+  <div class="card"><b>🎯 Metas</b><div class="row" style="margin-top:6px"><div><label>Treinos por semana</label><input inputmode="numeric" data-gw="t" value="${GW().t}"></div><div><label>Cardios por semana</label><input inputmode="numeric" data-gw="c" value="${GW().c}"></div></div><div class="hint">A semana vai de segunda a domingo e conta sábado e domingo. Mobilidade avulsa não conta como treino.</div>
+  <label style="margin-top:8px">Meta diária de cardio (minutos)</label><input inputmode="numeric" data-g="1" value="${S.cardioGoal}"></div>`;
 }
 function viewEdit() {
   const p = S.plans.find(x => x.id === editing); if (!p) { editing = null; return viewPlanos(); }
@@ -572,12 +573,27 @@ function viewEdit() {
   <button style="margin-top:10px" data-a="exadd">+ Exercício</button></div>
   <div class="row"><button class="pri" data-a="editdone">Concluir</button><button class="danger fix" data-a="plandel">Excluir plano</button></div>`;
 }
+const GW = () => ({ t: +(S.goals && S.goals.t) || 5, c: +(S.goals && S.goals.c) || 4 });
+const isTreino = h => { if (h.cardioOnly) return false; const p = S.plans.find(x => x.id === h.planId); return !(p && p.avulso); };
+function weekCount(off) {
+  const k = weekKey(Date.now() - (off || 0) * 7 * 864e5); let t = 0, c = 0, cm = 0;
+  S.history.forEach(h => { if (weekKey(h.date) !== k) return; if (isTreino(h)) t++; if (h.cardio && h.cardio.done) { c++; cm += +h.cardio.min || 0; } });
+  return { t, c, cm };
+}
+function goalBar(n, goal, col) { const pct = Math.min(100, Math.round(n / goal * 100)); return `<div style="height:8px;border-radius:5px;background:#2a2f38;overflow:hidden;margin:4px 0 2px"><div style="width:${pct}%;height:100%;background:${col}"></div></div>`; }
+function weekGoalCard() {
+  const g = GW(), w = weekCount(0), dow = (new Date().getDay() + 6) % 7, left = 6 - dow;
+  const line = (ic, n, goal, lbl, col) => `<div style="margin-top:8px"><div class="row"><span>${ic} ${lbl}</span><span class="fix"><b>${n}</b> de ${goal}${n >= goal ? " ✔" : ""}</span></div>${goalBar(n, goal, col)}</div>`;
+  const needT = Math.max(0, g.t - w.t), needC = Math.max(0, g.c - w.c);
+  const tip = (needT > left + 1 || needC > left + 1) ? `<div class="hint" style="color:#f1c40f">⚠ Faltam ${needT} treino${needT === 1 ? "" : "s"} e ${needC} cardio${needC === 1 ? "" : "s"} em ${left + 1} dia${left ? "s" : ""} (contando hoje). Dá para encaixar também sábado e domingo.</div>` : needT || needC ? `<div class="hint">Faltam ${needT} treino${needT === 1 ? "" : "s"} e ${needC} cardio${needC === 1 ? "" : "s"} (contando hoje, ${left + 1} dia${left ? "s" : ""} até domingo).</div>` : `<div class="hint">Metas da semana batidas ✔</div>`;
+  return `<div class="card"><b>🎯 Metas da semana</b>${line("💪", w.t, g.t, "Treinos", "#ff6a2b")}${line("🏃", w.c, g.c, "Cardio", "#2ecc71")}${tip}</div>`;
+}
 function weekKey(dt) { const d = new Date(dt); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dk(d); }
 function histWeeks() {
   const W = {}; S.history.forEach(h => { const k = weekKey(h.date), w = W[k] = W[k] || { t: 0, c: 0, cm: 0, tm: 0 };
-    if (!h.cardioOnly) { w.t++; w.tm += +h.minutes || 0; } if (h.cardio && h.cardio.done) { w.c++; w.cm += +h.cardio.min || 0; } });
+    if (isTreino(h)) { w.t++; w.tm += +h.minutes || 0; } if (h.cardio && h.cardio.done) { w.c++; w.cm += +h.cardio.min || 0; } });
   const ks = Object.keys(W).sort().reverse().slice(0, 4); if (!ks.length) return "";
-  return `<div class="card"><b>📊 Por semana</b>${ks.map((k, i) => { const w = W[k]; return `<div class="row" style="margin-top:6px"><span class="sub">${i === 0 ? "Esta semana" : i === 1 ? "Semana passada" : "Semana de " + fmtD(k)}</span><span class="fix">💪 <b>${w.t}</b> treino${w.t === 1 ? "" : "s"} · 🏃 <b>${w.c}</b> cardio${w.c === 1 ? "" : "s"} (${w.cm} min)</span></div>`; }).join("")}</div>`;
+  return `<div class="card"><b>📊 Por semana</b>${ks.map((k, i) => { const w = W[k]; return `<div class="row" style="margin-top:6px"><span class="sub">${i === 0 ? "Esta semana" : i === 1 ? "Semana passada" : "Semana de " + fmtD(k)}</span><span class="fix">💪 <b>${w.t}</b>/${GW().t} treinos${w.t >= GW().t ? " ✔" : ""} · 🏃 <b>${w.c}</b>/${GW().c} cardios${w.c >= GW().c ? " ✔" : ""} (${w.cm} min)</span></div>`; }).join("")}</div>`;
 }
 function cardioList() {
   const L = [...S.history].filter(h => h.cardio).reverse();
@@ -904,6 +920,7 @@ document.addEventListener("input", e => {
     if (d.c === "type" && c.done === null) { c.done = true; save(); render(); return; }
     save(); if (d.c === "min") { const el = $("#cm-hint"); if (el) el.textContent = cardioHint(c); } }
   if (d.wurl) { S.whoop = S.whoop || {}; S.whoop.url = e.target.value.trim().replace(/\/+$/, ""); save(); }
+  if (d.gw) { const v = Math.round(num(e.target.value)); if (v >= 1 && v <= 14) { S.goals = { ...(S.goals || {}), [d.gw]: v }; save(); } }
   if (d.g) { S.cardioGoal = +e.target.value || 20; save(); }
   if (d.bf) bf[d.bf] = e.target.value;
   if (d.bg) { S.body = S.body || bodyDef(); S.body[d.bg] = d.bg === "goal" ? (num(e.target.value) || 12) : e.target.value; save(); }
