@@ -69,7 +69,7 @@ details summary{cursor:pointer;font-weight:600}
 .dot{width:19px;height:19px;border-radius:50%}.d-ok{background:var(--ok)}.d-part{background:#ffb02e}.d-no{background:var(--danger)}.d-empty{border:2px solid var(--line)}
 .dl{font-size:10px;color:var(--mut);margin-top:3px}
 button.no-on{background:var(--danger);border-color:var(--danger);color:#fff;font-weight:700}
-.timer span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:8px}
+.timer .tl{min-width:0;flex:1;margin-right:8px}.timer .tn{font-size:12px;font-weight:700;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.timer .tt{font-size:30px;line-height:1.05;font-variant-numeric:tabular-nums}.timer .tb{display:flex;gap:6px;flex:none}.timer .tb button{white-space:nowrap}
 .vid{font:inherit;font-size:12px;font-weight:600;color:var(--ac);background:none;border:1px solid var(--ac);border-radius:999px;padding:2px 9px;margin-left:6px;white-space:nowrap}
 #modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:20;overflow:auto;padding:12px;padding-top:calc(12px + env(safe-area-inset-top))}
 .sheet{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px;max-width:640px;margin:0 auto 40px}
@@ -435,8 +435,8 @@ function stopTimer() { clearInterval(tInt); tInt = null; tEnd = 0; $("#timer").i
 function tick() {
   const left = Math.ceil((tEnd - Date.now()) / 1000);
   if (left <= 0) { try { navigator.vibrate && navigator.vibrate([250, 120, 250]); } catch {} beep(); clearInterval(tInt); tInt = null;
-    $("#timer").innerHTML = `<div class="timer"><span>✅ Hora da próxima série</span><span><button data-a="tx">OK</button></span></div>`; return; }
-  $("#timer").innerHTML = `<div class="timer"><span>⏱ ${esc(tLabel)} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</span><span><button data-a="t+">+15s</button> <button data-a="tx">Pular</button></span></div>`;
+    $("#timer").innerHTML = `<div class="timer"><div class="tl"><div class="tt" style="font-size:20px">✅ Hora da próxima série</div></div><div class="tb"><button data-a="tx">OK</button></div></div>`; return; }
+  $("#timer").innerHTML = `<div class="timer"><div class="tl"><div class="tn">⏱ ${esc(tLabel)}</div><div class="tt">${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}</div></div><div class="tb"><button data-a="t+">+15s</button><button data-a="tx">Pular</button></div></div>`;
 }
 function toast(m) { const t = document.createElement("div"); t.className = "toast"; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 1800); }
 
